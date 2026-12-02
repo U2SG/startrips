@@ -356,7 +356,15 @@
   pointer-events: auto; cursor: pointer;
 }
 .journey-story[data-story-layout="mobile"] .journey-story__editor-actions-end > .journey-story__mobile-media-menu-trigger {
-  width: 44px; padding: 0;
+  position: relative;
+  width: 44px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  --press-border: var(--control-line);
+  --press-fill: var(--control-fill);
+  --press-shadow: none;
+  --press-backdrop: none;
 }
 /* A longer transient label (preparing, continue) truncates instead of wrapping. */
 .journey-story[data-story-layout="mobile"] .journey-story__editor-actions-end > .journey-story__mobile-quick-recap {

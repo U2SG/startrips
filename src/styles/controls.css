@@ -402,8 +402,7 @@
   transition:
     transform var(--motion-spring-duration) var(--motion-ease-spring),
     background-color var(--motion-instant) ease-out,
-    border-color var(--motion-instant) ease-out,
-    filter var(--motion-instant) ease-out;
+    border-color var(--motion-instant) ease-out;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -423,8 +422,17 @@
   :is(
     .st-icon-btn,
     :where(.living-atlas, .journey-composer, .journey-story-backdrop, .journey-playback) :where(.icon-action-button)
+  )::before {
+    transition:
+      background-color var(--motion-instant) ease-out,
+      border-color var(--motion-instant) ease-out;
+  }
+
+  :is(
+    .st-icon-btn,
+    :where(.living-atlas, .journey-composer, .journey-story-backdrop, .journey-playback) :where(.icon-action-button)
   ):active:not(:disabled, [aria-disabled="true"], [aria-busy="true"])::before {
-    filter: brightness(1.12);
+    background-color: color-mix(in srgb, var(--press-fill, var(--control-fill)) 86%, #ffffff);
   }
 }
 

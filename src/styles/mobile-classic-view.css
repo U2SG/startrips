@@ -74,6 +74,7 @@
   padding: 0; color: var(--control-muted); background: transparent;
   border: 1px solid transparent; border-radius: var(--control-radius);
   font: 400 12px/1 var(--archive-sans); box-shadow: none; backdrop-filter: none;
+  --press-border: transparent; --press-fill: transparent; --press-shadow: none; --press-backdrop: none;
   touch-action: manipulation; cursor: pointer;
 }
 .journey-story[data-classic-view][data-mobile-mode="viewer"] .journey-story__mobile-media-actions .journey-story__mobile-video-nav { order: 0; }
@@ -119,8 +120,9 @@
 .journey-story[data-classic-view="thumb"][data-mobile-mode="viewer"] .journey-story__mobile-media-actions {
   border-block: 1px solid var(--control-line); background: var(--control-fill);
 }
-.journey-story[data-classic-view="thumb"] .journey-story__mobile-media-play {
-  color: var(--control-primary-ink); background: var(--startrips-starlight);
+.journey-story[data-classic-view="thumb"] .journey-story__mobile-media-play,
+.journey-story[data-classic-view="thumb"][data-mobile-mode="viewer"] .journey-story__mobile-media-actions > .journey-story__mobile-media-play {
+  color: var(--control-primary-ink); --press-fill: var(--startrips-starlight);
 }
 .journey-story[data-classic-view="photo"] .journey-story__classic-context > small { display: none; }
 .journey-story[data-classic-view="earth"] .journey-story__media { margin-inline: 8px; }

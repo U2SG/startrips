@@ -8144,8 +8144,7 @@ button.living-atlas__globe-focus-exit {
   transition:
     transform var(--motion-spring-duration) var(--motion-ease-spring),
     background-color var(--motion-instant) ease-out,
-    border-color var(--motion-instant) ease-out,
-    filter var(--motion-instant) ease-out;
+    border-color var(--motion-instant) ease-out;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -8169,6 +8168,21 @@ button.living-atlas__globe-focus-exit {
 
 @media (prefers-reduced-motion: reduce) {
   :is(
+    .journey-story > header > .journey-story__close,
+    .journey-story__mobile-video-nav button,
+    .journey-story__mobile-media-menu-trigger,
+    .journey-story__mobile-media-play,
+    .journey-story__mobile-media-fullscreen,
+    .journey-story-fullscreen[data-mobile-layout="true"] .journey-story-fullscreen__close,
+    .mobile-v2__header nav button,
+    .mobile-v2__picker > header button
+  )::before {
+    transition:
+      background-color var(--motion-instant) ease-out,
+      border-color var(--motion-instant) ease-out;
+  }
+
+  :is(
     .journey-story > header > .journey-story__close:not(.is-status),
     .journey-story__mobile-video-nav button,
     .journey-story__mobile-media-menu-trigger,
@@ -8178,7 +8192,7 @@ button.living-atlas__globe-focus-exit {
     .mobile-v2__header nav button,
     .mobile-v2__picker > header button
   ):active:not(:disabled, [aria-disabled="true"], [aria-busy="true"])::before {
-    filter: brightness(1.12);
+    background-color: color-mix(in srgb, var(--press-fill, var(--control-fill)) 86%, #ffffff);
   }
 }
 
