@@ -6,7 +6,7 @@ import { providerIdTokenConsumptions } from "../db/app-schema";
 /**
  * #350 owner decision B: a provider ID token may be spent exactly once.
  *
- * The signature/issuer/audience/age/nonce checks the pinned Better Auth 1.6.23
+ * The signature/issuer/audience/age/nonce checks the pinned Better Auth 1.7.29
  * adapter runs answer "did the provider mint this token for us"; they say
  * nothing about whether it has already been presented. On the direct
  * `/sign-in/social` `idToken` path there is no authorization code and no

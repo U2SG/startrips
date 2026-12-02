@@ -43,7 +43,7 @@ export type AccountPasswordChangeResult = {
 };
 
 /**
- * Map a Better Auth 1.6.23 refusal onto this service's vocabulary.
+ * Map a Better Auth 1.7.29 refusal onto this service's vocabulary.
  *
  * `APIError.from` puts the stable `BASE_ERROR_CODES` key in `body.code`, so the
  * mapping keys on that rather than on a human message that a locale or a patch
@@ -156,7 +156,7 @@ async function recordChangeReceipt(userId: string, actionId: string) {
 /**
  * Replace the password of the one stable Startrips Account behind this session.
  *
- * The write itself is Better Auth 1.6.23's own `/change-password` handler,
+ * The write itself is Better Auth 1.7.29's own `/change-password` handler,
  * called server-side so its current-password verification, configured length
  * policy and password hashing stay the single implementation. Around it this
  * service adds what that handler knows nothing about:

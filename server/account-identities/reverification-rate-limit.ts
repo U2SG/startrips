@@ -36,7 +36,7 @@ async function consumeKey(
   key: string,
   now: number,
 ): Promise<PasswordReverificationRateLimitDecision> {
-  // Better Auth 1.6.23 stores its own endpoint budgets in this same table. A
+  // Better Auth 1.7.29 stores its own endpoint budgets in this same table. A
   // private prefix keeps the keyspace disjoint while reusing the durable,
   // cross-process store. The transaction advisory lock makes read/decide/write
   // atomic for one subject without changing Better Auth's generated schema.

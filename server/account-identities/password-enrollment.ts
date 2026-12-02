@@ -44,7 +44,7 @@ export type AccountPasswordEnrollmentResult = {
 };
 
 /**
- * Map a Better Auth 1.6.23 refusal onto this service's vocabulary, keying on
+ * Map a Better Auth 1.7.29 refusal onto this service's vocabulary, keying on
  * the stable `BASE_ERROR_CODES` value in `body.code` rather than on a message
  * a locale or a patch release may reword. An unrecognised failure returns null
  * and is re-thrown unchanged.
@@ -217,7 +217,7 @@ async function recordEnrollmentReceipt(
  *
  * #445 is the credential-less sibling of `changeAccountPassword`: that service
  * replaces an existing credential and Better Auth answers a user who has none
- * with `CREDENTIAL_ACCOUNT_NOT_FOUND`. The write here is Better Auth 1.6.23's
+ * with `CREDENTIAL_ACCOUNT_NOT_FOUND`. The write here is Better Auth 1.7.29's
  * own server-only `setPassword`, so its configured length policy, password
  * hashing and `linkAccount` stay the single implementation — in particular the
  * credential is linked to the CURRENT user (`accountId = user.id`), never
