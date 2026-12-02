@@ -3,7 +3,7 @@
   box-sizing: border-box; display: grid; place-items: center;
   width: 44px; min-width: 44px; height: 44px; min-height: 44px;
   padding: 0; border: 0; border-radius: var(--control-radius);
-  background: transparent; color: var(--control-ink);
+  background: transparent; --press-border: transparent; --press-fill: transparent; color: var(--control-ink);
   touch-action: manipulation; cursor: pointer;
 }
 .story-presentation-picker__navigation:focus-visible { outline: 2px solid var(--control-focus); outline-offset: 2px; }

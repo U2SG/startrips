@@ -1,5 +1,13 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { springTransformVelocity, stepSpring, type SpringValue } from "./springElement";
+import {
+  SPRING_EASING_DURATION_MS,
+  springLinearEasing,
+  springTransformVelocity,
+  stepSpring,
+  type SpringValue,
+} from "./springElement";
 
 describe("stepSpring", () => {
   it.each([20, 2 * Math.sqrt(320), 60])("settles at the target with damping %s", (damping) => {
@@ -62,5 +70,15 @@ describe("springTransformVelocity", () => {
     expect(springTransformVelocity(matrix, matrix, 0)).toEqual(Array(16).fill(0));
     expect(springTransformVelocity(matrix, matrix, Number.POSITIVE_INFINITY)).toEqual(Array(16).fill(0));
     expect(springTransformVelocity([], matrix, 0.02)).toEqual(Array(16).fill(0));
+  });
+});
+
+describe("springLinearEasing", () => {
+  it("matches --motion-ease-spring and --motion-spring-duration in tokens.css", () => {
+    const tokensCss = fs.readFileSync(path.resolve(__dirname, "../styles/tokens.css"), "utf8");
+    const durationMatch = tokensCss.match(/--motion-spring-duration:\s*([^;]+);/);
+    const easingMatch = tokensCss.match(/--motion-ease-spring:\s*([^;]+);/);
+    expect(durationMatch?.[1]?.trim()).toBe(`${SPRING_EASING_DURATION_MS}ms`);
+    expect(easingMatch?.[1]?.trim()).toBe(springLinearEasing());
   });
 });

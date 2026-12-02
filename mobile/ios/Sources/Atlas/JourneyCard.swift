@@ -206,7 +206,7 @@ struct JourneyCard: View {
                             .nightFlightSurface(Circle())
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(NightFlightPressStyle())
                     .accessibilityLabel("编辑旅程")
                     .accessibilityIdentifier("atlas.card.edit")
                 }
@@ -219,7 +219,7 @@ struct JourneyCard: View {
                             .nightFlightSurface(Circle())
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(NightFlightPressStyle())
                     .accessibilityLabel("分享旅程")
                     .accessibilityIdentifier("atlas.card.share")
                 }

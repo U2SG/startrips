@@ -37,7 +37,7 @@ describe("Story presentation entry", () => {
       canEdit: true, onOpenClassic: () => undefined,
     }));
     expect(html).toContain('aria-label="编辑故事"');
-    expect(html).toContain(">编辑故事</button>");
+    expect(html.replace(/<[^>]+>/g, "")).toBe("编辑故事");
     expect(html).not.toContain("退出媒体呈现");
   });
 

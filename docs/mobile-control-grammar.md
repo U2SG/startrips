@@ -19,6 +19,10 @@ Story close follows that rule: idle is an icon-only X with an accessible label. 
 
 Do not add Morphicons yet. The current product only has a small number of true same-control state pairs and already uses Tabler icons. Adding a morphing runtime now would increase dependency/runtime surface before the shared geometry is stable. Prefer fixed-box icon swaps using existing motion tokens; `prefers-reduced-motion` must remain an instant swap. Re-evaluate a morphing dependency only when at least three recurring state pairs benefit from continuous glyph identity without introducing layout shift.
 
+## Press feedback (`#6 press`)
+
+Icon-circle controls deform only their surface layer on press (`scale(1.04, 0.94)`), leaving the glyph, label, and 44px hit box still. On Web, the button's `::before` layer carries fill, border, and `backdrop-filter`, and springs back on release using `--motion-spring-duration` and `--motion-ease-spring`. On iOS, `NightFlightPressStyle` and `NightFlightPillButtonStyle` animate the surface with `NightFlight.snappy`. Disabled or busy controls do not deform. Under reduced motion, Web falls back to a brightness change and iOS keeps the `0.72` opacity feedback.
+
 ## Audit rule
 
 When adding or reviewing mobile Atlas, Story, fullscreen, account-sheet, picker, or playback controls, first reuse the shared hit/gap/radius tokens. A local dimension is acceptable only when the control is intentionally not an icon action (for example a sheet row or explicit destructive confirmation).

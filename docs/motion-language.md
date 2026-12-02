@@ -44,8 +44,8 @@ Tier 表达反馈层级和节奏。下表时长供时间轴、淡变和现有实
 
 ## Tokens
 
-Shared TS tokens: `src/motion/tokens.ts` → `motionTokens.tiers.*`,
-`motionTokens.easings.*`.
+Shared TS tokens: `src/motion/tokens.ts` → `motionTokens.spring`,
+`motionTokens.tiers.*`, `motionTokens.easings.*`.
 
 CSS mirrors in global `:root` of `src/styles/tokens.css`:
 
@@ -54,19 +54,22 @@ CSS mirrors in global `:root` of `src/styles/tokens.css`:
 --motion-ui: 260ms;
 --motion-content: 560ms;
 --motion-journey: 980ms;
+--motion-spring-duration: 500ms;
 
 --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);            /* spatial ease-out */
 --motion-ease-soft: cubic-bezier(0.2, 0.75, 0.15, 1);        /* soft settle */
 --motion-ease-out-soft: cubic-bezier(0.22, 0.72, 0.24, 1);   /* lift / micro */
 --motion-ease-in-out-spatial: cubic-bezier(0.65, 0, 0.35, 1);/* camera / draw */
+--motion-ease-spring: linear(0, ..., 1);                     /* sampled from motionTokens.spring */
 ```
 
-Three.js 时间轴沿用 `src/motion/tokens.ts` 的 JS token，不复制数值。
+`--motion-ease-spring` 由 `motionTokens.spring` 经 `stepSpring` 采样生成（`springLinearEasing`），
+单测校验 CSS 与 TS 同步。Three.js 时间轴沿用 `src/motion/tokens.ts` 的 JS token，不复制数值。
 上面的 easing 继续用于合适的时间过程；它们不是空间弹簧的实现。
 
-## Five motion primitives
+## Six motion primitives
 
-Everything else is a combination of these five:
+Everything else is a combination of these six:
 
 1. **fade-through** — small state replacement (`motion-fade-through`).
 2. **lift** — card/interactive surface spatial feedback (`motion-lift`;
@@ -78,6 +81,11 @@ Everything else is a combination of these five:
    `ParticleEarthScene`).
 5. **focus-flight** — globe camera flies from global view to a place
    (no CSS class; driven in JS by `ParticleEarthScene`).
+6. **press** — directional surface press (`scale(1.04, 0.94)`) with spring release
+   (`--motion-ease-spring` on Web icon circles, `NightFlight.snappy` in iOS
+   `NightFlightPressStyle` / `NightFlightPillButtonStyle`). Only the surface layer
+   deforms; glyph, label, and hit geometry stay still, disabled/busy stays flat,
+   and reduced motion falls back to brightness/opacity feedback (Tier 0).
 
 ## Glow discipline
 
@@ -130,5 +138,5 @@ CI 验证契约，逐帧和连续播放验证手感；CI 绿色不能替代画�
 
 - No new `transition: all 0.3s ease` anywhere.
 - No new per-feature duration/easing/spring parameter literals.
-- New motion composes from the five primitives and shared tokens; spatial and timeline drivers follow the six principles above.
+- New motion composes from the six primitives and shared tokens; spatial and timeline drivers follow the six principles above.
 - The list above is the canonical primitive list; only `motion-fade-through` and `motion-lift` are CSS classes.
