@@ -3,11 +3,9 @@ import {
   APPLE_KEY_ID,
   APPLE_SERVICE_ID,
   APPLE_TEAM_ID,
-  applePrivateKey,
-  applePublicKey,
 } from "./apple-test-environment";
 import { execFile } from "node:child_process";
-import { randomUUID, sign } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createEmailVerificationToken } from "better-auth/api";
 import { and, eq, inArray, like, not } from "drizzle-orm";
@@ -95,18 +93,27 @@ function decodeSegment(segment: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(segment, "base64url").toString("utf8"));
 }
 
+/**
+ * Apple signs id tokens with RS256 keys from its JWKS, and the pinned 1.7
+ * adapter's `idToken` config accepts RS256 only. This is a key of that kind,
+ * separate from the ES256 .p8 credential the client-secret assertion uses.
+ */
+const APPLE_ID_TOKEN_KEY_ID = "apple-test-id-token-key";
+const appleIdTokenKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
 /** Sign an id token exactly as Apple would, with the key the fake JWKS serves. */
 function signIdToken(claims: Record<string, unknown>): string {
   const header = base64url(JSON.stringify({
-    alg: "ES256",
-    kid: APPLE_KEY_ID,
+    alg: "RS256",
+    kid: APPLE_ID_TOKEN_KEY_ID,
     typ: "JWT",
   }));
   const payload = base64url(JSON.stringify(claims));
-  const signature = sign("sha256", Buffer.from(`${header}.${payload}`), {
-    key: applePrivateKey,
-    dsaEncoding: "ieee-p1363",
-  });
+  const signature = sign(
+    "sha256",
+    Buffer.from(`${header}.${payload}`),
+    appleIdTokenKeys.privateKey,
+  );
   return `${header}.${payload}.${base64url(signature)}`;
 }
 
@@ -165,14 +172,14 @@ const tokenRequests: TokenRequest[] = [];
 
 beforeAll(() => {
   realFetch = globalThis.fetch;
-  const jwk = applePublicKey.export({ format: "jwk" });
+  const jwk = appleIdTokenKeys.publicKey.export({ format: "jwk" });
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string"
       ? input
       : input instanceof URL ? input.toString() : input.url;
     if (url.startsWith(`${APPLE_ISSUER}/auth/keys`)) {
       return jsonResponse({
-        keys: [{ ...jwk, kid: APPLE_KEY_ID, alg: "ES256", use: "sig" }],
+        keys: [{ ...jwk, kid: APPLE_ID_TOKEN_KEY_ID, alg: "RS256", use: "sig" }],
       });
     }
     if (url.startsWith(`${APPLE_ISSUER}/auth/token`)) {
