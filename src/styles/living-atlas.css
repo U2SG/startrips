@@ -1831,7 +1831,6 @@ button.living-atlas-globe__pick {
    into a status pill (docs/mobile-control-grammar.md). */
 .journey-story > header > .journey-story__close {
   position: relative;
-  isolation: isolate;
   flex: 0 0 var(--mobile-control-hit-size, 44px);
   width: var(--mobile-control-hit-size, 44px);
   height: var(--mobile-control-hit-size, 44px);
@@ -7259,7 +7258,6 @@ button.living-atlas__globe-focus-exit {
 
   .journey-story__mobile-video-nav button {
     position: relative;
-    isolation: isolate;
     width: var(--mobile-control-hit-size, 44px);
     height: var(--mobile-control-hit-size, 44px);
     display: grid;
@@ -7296,7 +7294,6 @@ button.living-atlas__globe-focus-exit {
   .journey-story__mobile-media-play,
   .journey-story__mobile-media-fullscreen {
     position: absolute;
-    isolation: isolate;
     top: 12px;
     right: 12px;
     width: var(--mobile-control-hit-size, 44px);
@@ -7396,8 +7393,8 @@ button.living-atlas__globe-focus-exit {
   }
 
   .journey-story.is-mobile-manage .journey-story__mobile-media-menu-trigger {
-    border-color: rgba(118, 227, 211, 0.34);
-    background: rgba(8, 28, 26, 0.76);
+    --press-border: rgba(118, 227, 211, 0.34);
+    --press-fill: rgba(8, 28, 26, 0.76);
     color: rgba(238, 250, 246, 0.96);
   }
 
@@ -7559,7 +7556,6 @@ button.living-atlas__globe-focus-exit {
   }
 
   .journey-story-fullscreen[data-mobile-layout="true"] .journey-story-fullscreen__close {
-    isolation: isolate;
     top: calc(env(safe-area-inset-top) + 12px);
     right: calc(12px + env(safe-area-inset-right, 0px));
     width: var(--mobile-control-hit-size, 44px);
@@ -8099,7 +8095,6 @@ button.living-atlas__globe-focus-exit {
 
 .mobile-v2__header nav button {
   position: relative;
-  isolation: isolate;
   border-color: transparent;
   background: transparent;
   backdrop-filter: none;
@@ -8116,83 +8111,6 @@ button.living-atlas__globe-focus-exit {
 @media (hover: hover) and (pointer: fine) {
   .mobile-v2__header nav button:hover:not(:disabled) {
     --press-border: var(--atlas-line-strong);
-  }
-}
-
-/* #6 press: icon-circle surface layer deforms and springs back while the
-   glyph and 44px hit box stay still. */
-:is(
-  .journey-story > header > .journey-story__close,
-  .journey-story__mobile-video-nav button,
-  .journey-story__mobile-media-menu-trigger,
-  .journey-story__mobile-media-play,
-  .journey-story__mobile-media-fullscreen,
-  .journey-story-fullscreen[data-mobile-layout="true"] .journey-story-fullscreen__close,
-  .mobile-v2__header nav button,
-  .mobile-v2__picker > header button
-)::before {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  z-index: -1;
-  border: 1px solid var(--press-border, var(--control-line));
-  border-radius: inherit;
-  background: var(--press-fill, var(--control-fill));
-  backdrop-filter: var(--press-backdrop, none);
-  box-shadow: var(--press-shadow, none);
-  pointer-events: none;
-  transition:
-    transform var(--motion-spring-duration) var(--motion-ease-spring),
-    background-color var(--motion-instant) ease-out,
-    border-color var(--motion-instant) ease-out;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  :is(
-    .journey-story > header > .journey-story__close:not(.is-status),
-    .journey-story__mobile-video-nav button,
-    .journey-story__mobile-media-menu-trigger,
-    .journey-story__mobile-media-play,
-    .journey-story__mobile-media-fullscreen,
-    .journey-story-fullscreen[data-mobile-layout="true"] .journey-story-fullscreen__close,
-    .mobile-v2__header nav button,
-    .mobile-v2__picker > header button
-  ):active:not(:disabled, [aria-disabled="true"], [aria-busy="true"])::before {
-    transform: scale(1.04, 0.94);
-    transition:
-      transform var(--motion-instant) var(--motion-ease-out),
-      background-color var(--motion-instant) ease-out,
-      border-color var(--motion-instant) ease-out;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :is(
-    .journey-story > header > .journey-story__close,
-    .journey-story__mobile-video-nav button,
-    .journey-story__mobile-media-menu-trigger,
-    .journey-story__mobile-media-play,
-    .journey-story__mobile-media-fullscreen,
-    .journey-story-fullscreen[data-mobile-layout="true"] .journey-story-fullscreen__close,
-    .mobile-v2__header nav button,
-    .mobile-v2__picker > header button
-  )::before {
-    transition:
-      background-color var(--motion-instant) ease-out,
-      border-color var(--motion-instant) ease-out;
-  }
-
-  :is(
-    .journey-story > header > .journey-story__close:not(.is-status),
-    .journey-story__mobile-video-nav button,
-    .journey-story__mobile-media-menu-trigger,
-    .journey-story__mobile-media-play,
-    .journey-story__mobile-media-fullscreen,
-    .journey-story-fullscreen[data-mobile-layout="true"] .journey-story-fullscreen__close,
-    .mobile-v2__header nav button,
-    .mobile-v2__picker > header button
-  ):active:not(:disabled, [aria-disabled="true"], [aria-busy="true"])::before {
-    background-color: color-mix(in srgb, var(--press-fill, var(--control-fill)) 86%, #ffffff);
   }
 }
 
@@ -8767,7 +8685,6 @@ button.living-atlas__globe-focus-exit {
 
 .mobile-v2__picker > header button {
   position: relative;
-  isolation: isolate;
   width: var(--mobile-control-hit-size, 44px);
   height: var(--mobile-control-hit-size, 44px);
   display: grid;
@@ -10235,6 +10152,16 @@ body:has(.journey-share) .account-dock {
   padding: 0;
   border-radius: var(--control-radius);
   color: var(--control-muted);
+}
+
+/* These icon actions share layout rules with filled buttons and tiles. */
+.journey-route-draft__actions button:where(.icon-action-button),
+.journey-media-fields li button:where(.icon-action-button),
+.journey-composer--focused .journey-composer__task-entries > button:where(.icon-action-button) {
+  border-color: transparent;
+  background: transparent;
+  --press-border: var(--control-line);
+  --press-fill: var(--control-fill);
 }
 
 .journey-composer--focused .journey-composer__more-menu {

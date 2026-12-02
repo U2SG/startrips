@@ -25,7 +25,7 @@ export function StoryPresentationPicker({ disabled = false, canEdit = false, onO
       disabled={disabled || Boolean(access?.busy)} onClick={navigate}>
       {onReturnPresentation
         ? <IconPlayerPlay size={19} stroke={1.5} aria-hidden="true" />
-        : opensEditor ? "编辑故事" : <IconArrowBackUp size={19} stroke={1.5} aria-hidden="true" />}
+        : opensEditor ? <span>编辑故事</span> : <IconArrowBackUp size={19} stroke={1.5} aria-hidden="true" />}
     </IconActionButton> : null}
     {access?.error ? <span role="status" className="story-presentation-picker__error">
       {access.error}<button type="button" disabled={disabled || access.busy}
