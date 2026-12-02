@@ -1,4 +1,9 @@
-import type { OAuth2Tokens } from "better-auth/oauth2";
+import {
+  verifyProviderIdToken,
+  type OAuth2Tokens,
+  type OAuth2UserInfo,
+  type OAuthProvider,
+} from "better-auth/oauth2";
 import {
   apple,
   google,
@@ -23,11 +28,12 @@ export const APPLE_PROVIDER_ID = "apple";
  * #349: the provider half of the ST-067 identity contract.
  *
  * Better Auth owns the authorization request, state, PKCE and the token
- * exchange. It does NOT own the ID-token checks by itself: the pinned 1.6.23
- * adapter splits them in two, and `api/routes/callback.mjs` calls only the
- * half that skips them. This module decides WHETHER that adapter exists for a
- * deployment, runs the other half before any claim is believed, and carries
- * the verified identity across to Startrips' own
+ * exchange. It does NOT own the ID-token checks by itself: in the pinned 1.7
+ * release the adapter only declares an `idToken` verification config, and
+ * `oauth2/callback.mjs` calls `getUserInfo()`, which merely decodes the
+ * token, without running it. This module decides WHETHER that adapter exists
+ * for a deployment, runs the verification before any claim is believed, and
+ * carries the verified identity across to Startrips' own
  * `account_identity_ownerships` row.
  *
  * Scopes are deliberately not configured. The adapter's own defaults are
@@ -127,52 +133,69 @@ export function takeVerifiedProviderIdentity(
   return entry.identity;
 }
 
-/** The two halves of a pinned adapter that `verifiedUserInfo` joins. */
-type IdTokenAdapter<Info> = {
-  verifyIdToken?: (token: string, nonce?: string) => Promise<boolean>;
-  getUserInfo: (tokens: OAuth2Tokens) => Promise<Info>;
+/** The parts of a pinned adapter that `verifiedUserInfo` joins. */
+type IdTokenAdapter<Profile extends object> = Pick<
+  OAuthProvider<Profile>,
+  "id" | "idToken" | "options" | "accountSubject" | "getUserInfo"
+>;
+
+/** What the adapter returned, plus the subject Better Auth keys the account by. */
+export type VerifiedUserInfo<Profile> = {
+  info: { user: OAuth2UserInfo; data: Profile };
+  subject: string;
 };
 
 /**
  * The adapter's ID-token claims, but only once the adapter has verified them.
  *
- * In the pinned Better Auth 1.6.23, `verifyIdToken()` runs `jwtVerify()`
- * against Google's JWKS with Google's issuer, this client as the audience and
- * a one-hour maximum token age, while `getUserInfo()` merely `decodeJwt()`s
- * the same string -- and `api/routes/callback.mjs` calls just `getUserInfo()`
- * after the code exchange. Everything Startrips then persists comes from those
- * claims: the subject an ownership row is keyed by, and the verified-email flag
+ * In the pinned Better Auth 1.7, `verifyProviderIdToken()` runs `jwtVerify()`
+ * against the adapter's declared `idToken` config -- Google's JWKS, Google's
+ * issuer, this client as the audience and a one-hour maximum token age --
+ * while `getUserInfo()` merely `decodeJwt()`s the same string, and
+ * `oauth2/callback.mjs` calls just `getUserInfo()` after the code exchange.
+ * Everything Startrips then persists comes from those claims: the subject an
+ * ownership row is keyed by, and the verified-email flag
  * `accountIdentityLoginUsable` reads. So both entries -- the native sign-in wrapper
  * below and the explicit bind adapter further down -- run the verification
  * half first and refuse the callback when it fails, per #349's requirement
  * that issuer/audience/subject be validated by the pinned library. The pinned
  * `apple` adapter splits them the same way, so `apple-provider.ts` and the
  * #504 Apple bind adapter run this same function.
+ *
+ * Since 1.7 `getUserInfo()` no longer returns `user.id`: Better Auth keys the
+ * account by the adapter's `accountSubject` over the raw profile (`sub` for
+ * both Google and Apple, the same value 1.6 stored), so the subject is
+ * resolved through that same function and returned alongside.
  */
-export async function verifiedUserInfo<Info>(
-  adapter: IdTokenAdapter<Info>,
+export async function verifiedUserInfo<Profile extends object>(
+  adapter: IdTokenAdapter<Profile>,
   providerId: string,
-  tokens: OAuth2Tokens,
-): Promise<Info | null> {
+  tokens: OAuth2Tokens & { expectedIdTokenNonce?: string },
+): Promise<VerifiedUserInfo<Profile> | null> {
   const idToken = tokens.idToken;
-  if (!idToken || typeof adapter.verifyIdToken !== "function") return null;
-  let verified = false;
-  try {
-    // No nonce: neither pinned adapter's authorization request sends one, so
-    // there is none to bind the token back to. `verifyIdToken` still checks
-    // issuer, audience and token age, and compares a nonce whenever one IS
-    // supplied.
-    verified = await adapter.verifyIdToken(idToken, undefined);
-  } catch {
-    verified = false;
-  }
+  if (!idToken) return null;
+  // The nonce is whatever Better Auth recovered from the OAuth state. Neither
+  // pinned adapter asks for one (`requiresIdTokenNonce` is unset), so it is
+  // normally absent; issuer, audience, signature and token age are checked
+  // regardless, and a nonce is compared whenever one IS supplied.
+  // `verifyProviderIdToken` is fail-closed and never throws.
+  const verified = await verifyProviderIdToken(adapter, idToken, tokens.expectedIdTokenNonce);
   if (!verified) {
     // The token is itself a bearer credential, so only the provider it
     // belonged to is safe to record.
     console.error("provider_id_token_verification_failed", { providerId });
     return null;
   }
-  return await adapter.getUserInfo(tokens);
+  const info = await adapter.getUserInfo(tokens);
+  if (!info?.user) return null;
+  let subject = "";
+  try {
+    subject = String(await adapter.accountSubject({ tokens, profile: info.data }));
+  } catch {
+    subject = "";
+  }
+  if (!subject.trim() || subject === "undefined" || subject === "null") return null;
+  return { info, subject };
 }
 
 /**
@@ -185,7 +208,7 @@ export async function verifiedUserInfo<Info>(
  * recursing into itself.
  *
  * `disableImplicitSignUp` is what keeps #349's three intents three. Without
- * it, the pinned 1.6.23 callback computes
+ * it, the pinned 1.7.29 callback computes
  * `disableSignUp = provider.disableImplicitSignUp && !requestSignUp`, which is
  * falsy, so an unrecognised Google subject arriving through the SIGN-IN button
  * silently registers a new Startrips user and Atlas. With it, registration
@@ -202,20 +225,21 @@ export function googleSignInOptions(config: ServerConfig = serverConfig): Google
     ...base,
     disableImplicitSignUp: true,
     // #528: the same one-time consumption `apple-provider.ts` runs, for the
-    // same reason and on the same single path. The pinned 1.6.23
-    // `api/routes/sign-in.mjs` calls `verifyIdToken` for the direct
-    // `/sign-in/social` `idToken` body and nowhere else reachable here:
-    // `api/routes/callback.mjs` calls only `getUserInfo`, and `/link-social`
-    // is in `STARTRIPS_DISABLED_IDENTITY_PATHS`. So the authorization-code
+    // same reason and on the same single path. The pinned 1.7
+    // `api/routes/sign-in.mjs` calls `verifyIdToken` (through
+    // `verifyProviderIdToken`) for the direct `/sign-in/social` `idToken` body
+    // and nowhere else reachable here: `oauth2/callback.mjs` calls only
+    // `getUserInfo`, and `/link-social` is in
+    // `STARTRIPS_DISABLED_IDENTITY_PATHS`. So the authorization-code
     // flow keeps being single-use through its own `code` and `state`, and the
     // path that has no such protection stops accepting the same still-valid
     // token twice.
     //
     // The adapter's own checks run FIRST, through the base provider built
     // without this override -- which is also what keeps the pinned adapter
-    // from short-circuiting into this function (it prefers
-    // `options.verifyIdToken` over its own implementation). A token that
-    // fails signature, issuer, audience, age or nonce therefore never reaches
+    // from short-circuiting into this function (`verifyProviderIdToken`
+    // prefers `options.verifyIdToken` over the adapter's `idToken` config).
+    // A token that fails signature, issuer, audience, age or nonce therefore never reaches
     // the store, so it cannot occupy the digest a genuine one would need.
     //
     // `nonce` is forwarded rather than dropped: the pinned adapter compares it
@@ -223,12 +247,7 @@ export function googleSignInOptions(config: ServerConfig = serverConfig): Google
     // it here would silently retire that check on the very path this override
     // exists to harden.
     async verifyIdToken(token: string, nonce?: string) {
-      let verified = false;
-      try {
-        verified = await baseProvider.verifyIdToken(token, nonce);
-      } catch {
-        verified = false;
-      }
+      const verified = await verifyProviderIdToken(baseProvider, token, nonce);
       if (!verified) return false;
       const consumed = await consumeVerifiedIdToken({
         providerId: GOOGLE_PROVIDER_ID,
@@ -244,19 +263,18 @@ export function googleSignInOptions(config: ServerConfig = serverConfig): Google
       return consumed;
     },
     async getUserInfo(tokens) {
-      const info = await verifiedUserInfo(baseProvider, GOOGLE_PROVIDER_ID, tokens);
-      const subject = info?.user?.id === undefined ? "" : String(info.user.id);
-      if (info && subject) {
-        const email = info.user.email ?? null;
-        rememberVerifiedProviderIdentity({
-          providerId: GOOGLE_PROVIDER_ID,
-          subject,
-          email,
-          // An unverified or absent provider email must never present as a
-          // verified one: `accountIdentityLoginUsable` reads this flag directly.
-          emailVerified: Boolean(info.user.emailVerified) && email !== null,
-        });
-      }
+      const verified = await verifiedUserInfo(baseProvider, GOOGLE_PROVIDER_ID, tokens);
+      if (!verified) return null;
+      const { info, subject } = verified;
+      const email = info.user.email ?? null;
+      rememberVerifiedProviderIdentity({
+        providerId: GOOGLE_PROVIDER_ID,
+        subject,
+        email,
+        // An unverified or absent provider email must never present as a
+        // verified one: `accountIdentityLoginUsable` reads this flag directly.
+        emailVerified: Boolean(info.user.emailVerified) && email !== null,
+      });
       return info;
     },
   };
@@ -292,6 +310,12 @@ export type IdentityBindProvider = {
   } | null>;
 };
 
+/** The bind contract's `user.id` is the subject Better Auth keys accounts by. */
+function bindUserInfo<Profile>(verified: VerifiedUserInfo<Profile> | null) {
+  if (!verified) return null;
+  return { user: { ...verified.info.user, id: verified.subject } };
+}
+
 /**
  * The adapter the explicit bind flow drives directly. It is built from the
  * plain options, so a bind never writes a pending sign-in identity: that path
@@ -319,7 +343,8 @@ export function createBindProvider(
       pkce: true,
       createAuthorizationURL: adapter.createAuthorizationURL,
       validateAuthorizationCode: adapter.validateAuthorizationCode,
-      getUserInfo: (tokens) => verifiedUserInfo(adapter, GOOGLE_PROVIDER_ID, tokens),
+      getUserInfo: async (tokens) =>
+        bindUserInfo(await verifiedUserInfo(adapter, GOOGLE_PROVIDER_ID, tokens)),
     };
   }
   if (providerId === APPLE_PROVIDER_ID) {
@@ -330,7 +355,8 @@ export function createBindProvider(
       pkce: false,
       createAuthorizationURL: adapter.createAuthorizationURL,
       validateAuthorizationCode: adapter.validateAuthorizationCode,
-      getUserInfo: (tokens) => verifiedUserInfo(adapter, APPLE_PROVIDER_ID, tokens),
+      getUserInfo: async (tokens) =>
+        bindUserInfo(await verifiedUserInfo(adapter, APPLE_PROVIDER_ID, tokens)),
     };
   }
   return null;

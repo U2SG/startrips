@@ -294,7 +294,7 @@ async function lockProviderIdentity(
   providerId: string,
   providerSubject: string,
 ) {
-  // Better Auth 1.6.23 looks up providerId+accountId before creating an
+  // Better Auth 1.7.29 looks up providerId+accountId before creating an
   // account but its generated schema does not carry a provider+account unique
   // index. Serialize explicit Startrips links on that stable external identity
   // before either the Better Auth row or our ownership row is inspected. The

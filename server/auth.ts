@@ -54,7 +54,7 @@ export const STARTRIPS_DISABLED_IDENTITY_PATHS = [
   // recent-proof grant, its single-use replay receipt and the deterministic
   // session rule. `disabledPaths` filters the HTTP router only, so
   // `/api/account-identities/password` still drives the pinned Better Auth
-  // 1.6.23 change-password path through `auth.api.changePassword()`.
+  // 1.7.29 change-password path through `auth.api.changePassword()`.
   "/change-password",
 ] as const;
 
@@ -124,7 +124,7 @@ export const auth = betterAuth({
     },
   },
   // #345: account rows are login identities of one stable Startrips user.
-  // Better Auth 1.6.23 can otherwise expose implicit email-based linking and
+  // Better Auth 1.7.29 can otherwise expose implicit email-based linking and
   // native unlink/list endpoints that know nothing about Startrips' stronger
   // re-verification and last-actually-usable-method contract. Keep those native
   // management paths fail-closed; provider integrations use the bounded
