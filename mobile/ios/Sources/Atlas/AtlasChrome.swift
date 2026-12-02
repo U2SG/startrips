@@ -124,7 +124,7 @@ struct AtlasChrome: View {
                         .nightFlightSurface(Circle())
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(NightFlightPressStyle())
                 .accessibilityLabel("新建旅程")
                 .accessibilityIdentifier("atlas.compose")
             }
@@ -136,7 +136,7 @@ struct AtlasChrome: View {
                     .nightFlightSurface(Circle())
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(NightFlightPressStyle())
             .accessibilityLabel("设置")
             .accessibilityIdentifier("atlas.account")
         }

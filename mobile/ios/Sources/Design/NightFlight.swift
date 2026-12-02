@@ -58,22 +58,50 @@ enum AtlasPalette {
     static let line = NightFlight.stroke
 }
 
+private struct NightFlightPressedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    fileprivate var nightFlightPressed: Bool {
+        get { self[NightFlightPressedKey.self] }
+        set { self[NightFlightPressedKey.self] = newValue }
+    }
+}
+
 /// ultraThin material with an 8% white hairline. With Increase Contrast or
 /// Reduce Transparency the surface becomes opaque and the edge visible.
+/// When driven by `NightFlightPressStyle`, only the surface fill and hairline
+/// deform while the glyph and hit geometry remain still.
 struct NightFlightSurface<S: InsettableShape>: ViewModifier {
     let shape: S
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.nightFlightPressed) private var pressed
 
     func body(content: Content) -> some View {
         let solid = contrast == .increased || reduceTransparency
+        let deform = pressed && !reduceMotion
+        let scaleX = deform ? NightFlight.pressScale.width : 1
+        let scaleY = deform ? NightFlight.pressScale.height : 1
+        let animation = reduceMotion ? nil : NightFlight.snappy
         content
             .background {
-                if solid { shape.fill(NightFlight.background) }
-                else { shape.fill(.ultraThinMaterial) }
+                ZStack {
+                    if solid { shape.fill(NightFlight.background) }
+                    else { shape.fill(.ultraThinMaterial) }
+                }
+                .scaleEffect(x: scaleX, y: scaleY)
+                .animation(animation, value: deform)
             }
-            .overlay(shape.strokeBorder(contrast == .increased ? NightFlight.strokeHighContrast : NightFlight.stroke,
-                                        lineWidth: contrast == .increased ? 1.5 : 1))
+            .overlay {
+                shape.strokeBorder(contrast == .increased ? NightFlight.strokeHighContrast : NightFlight.stroke,
+                                   lineWidth: contrast == .increased ? 1.5 : 1)
+                    .scaleEffect(x: scaleX, y: scaleY)
+                    .animation(animation, value: deform)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
@@ -98,8 +126,10 @@ extension View {
     func nightFlightMuted() -> some View { modifier(NightFlightMuted()) }
 }
 
-/// Organic press deformation driven by `NightFlight.snappy`. Under Reduce Motion
-/// it falls back to the 0.72 opacity feedback; disabled buttons stay still.
+/// Organic press deformation driven by `NightFlight.snappy`. Passes pressed
+/// state to the enclosing `NightFlightSurface` so only the surface layer
+/// deforms while glyphs and hit geometry stay still. Under Reduce Motion it
+/// falls back to the 0.72 opacity feedback; disabled buttons stay still.
 struct NightFlightPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
@@ -107,10 +137,8 @@ struct NightFlightPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed && isEnabled
         configuration.label
-            .scaleEffect(x: pressed && !reduceMotion ? NightFlight.pressScale.width : 1,
-                         y: pressed && !reduceMotion ? NightFlight.pressScale.height : 1)
+            .environment(\.nightFlightPressed, pressed)
             .opacity(pressed && reduceMotion ? NightFlight.pressReducedOpacity : 1)
-            .animation(reduceMotion ? nil : NightFlight.snappy, value: pressed)
     }
 }
 
@@ -123,6 +151,7 @@ struct NightFlightPillButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed && isEnabled
+        let deform = pressed && !reduceMotion
         configuration.label
             .font(.headline)
             .padding(.horizontal, NightFlight.grid(5))
@@ -133,9 +162,9 @@ struct NightFlightPillButtonStyle: ButtonStyle {
                     .fill(prominent ? NightFlight.ink : Color.clear)
                     .overlay(Capsule().strokeBorder(prominent ? Color.clear
                         : (contrast == .increased ? NightFlight.strokeHighContrast : NightFlight.stroke.opacity(2.5)), lineWidth: 1))
-                    .scaleEffect(x: pressed && !reduceMotion ? NightFlight.pressScale.width : 1,
-                                 y: pressed && !reduceMotion ? NightFlight.pressScale.height : 1)
-                    .animation(reduceMotion ? nil : NightFlight.snappy, value: pressed)
+                    .scaleEffect(x: deform ? NightFlight.pressScale.width : 1,
+                                 y: deform ? NightFlight.pressScale.height : 1)
+                    .animation(reduceMotion ? nil : NightFlight.snappy, value: deform)
             }
             .contentShape(Capsule())
             .opacity(pressed && reduceMotion ? NightFlight.pressReducedOpacity : 1)

@@ -173,7 +173,11 @@
   backdrop-filter: none;
 }
 .journey-story[data-story-layout="desktop"] .journey-story__media-nav .journey-story__fullscreen-entry {
-  position: static;
+  position: relative;
+  top: auto;
+  right: auto;
+  --press-border: transparent;
+  --press-fill: transparent;
 }
 .journey-story[data-story-layout="desktop"] .journey-story__media:has([data-story-media-pages] video[data-shared-media-id]) .journey-story__media-nav {
   bottom: 0;
