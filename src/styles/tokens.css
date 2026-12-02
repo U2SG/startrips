@@ -28,6 +28,8 @@
   --motion-ease-soft: cubic-bezier(0.2, 0.75, 0.15, 1);
   --motion-ease-out-soft: cubic-bezier(0.22, 0.72, 0.24, 1);
   --motion-ease-in-out-spatial: cubic-bezier(0.65, 0, 0.35, 1);
+  --motion-spring-duration: 500ms;
+  --motion-ease-spring: linear(0, 0.0316, 0.1091, 0.2117, 0.3244, 0.437, 0.5429, 0.6382, 0.7211, 0.7911, 0.8486, 0.8946, 0.9305, 0.9578, 0.978, 0.9922, 1.0019, 1.0081, 1.0115, 1.0131, 1.0134, 1.0127, 1.0116, 1.0101, 1.0086, 1.0071, 1.0057, 1.0045, 1.0035, 1.0026, 1.0018, 1.0013, 1);
   /* One control family (src/styles/controls.css). Every value is a palette
      colour already in the Atlas: text, muted, cyan, acid, panel lines and the
      dark glass fills. Primitives read their shape from --control-radius, so a

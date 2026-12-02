@@ -223,4 +223,12 @@ final class NightFlightTests: XCTestCase {
         XCTAssertEqual(router.presentation.insets, SceneInsets(top: 0, bottom: 0))
         XCTAssertFalse(router.installed)
     }
+
+    func testPressStyleTokensMatchCrossPlatformContract() {
+        XCTAssertEqual(NightFlight.pressScale.width, 1.04)
+        XCTAssertEqual(NightFlight.pressScale.height, 0.94)
+        XCTAssertEqual(NightFlight.pressReducedOpacity, 0.72)
+        _ = NightFlightPressStyle()
+        _ = NightFlightPillButtonStyle()
+    }
 }

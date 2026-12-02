@@ -89,10 +89,15 @@
   font-weight: 600;
 }
 
-.st-btn--quiet,
-.st-icon-btn--quiet {
+.st-btn--quiet {
   border-color: transparent;
   background: transparent;
+  color: var(--control-muted);
+}
+
+.st-icon-btn--quiet {
+  --press-border: transparent;
+  --press-fill: transparent;
   color: var(--control-muted);
 }
 
@@ -104,11 +109,16 @@
 }
 
 .st-icon-btn {
+  position: relative;
+  isolation: isolate;
   width: var(--control-height);
   min-width: var(--control-height);
   height: var(--control-height);
   padding: 0;
+  border-color: transparent;
+  background: transparent;
   color: var(--control-muted);
+  transition: color var(--motion-instant) ease-out;
 }
 
 /* Single choice draws a round radio dot; `--check` draws a square box with a
@@ -279,12 +289,16 @@
   cursor: not-allowed;
 }
 
-:is(.st-btn:not(.st-btn--primary), .st-icon-btn, .st-chip):active:not(:disabled) {
+:is(.st-btn:not(.st-btn--primary), .st-chip):active:not(:disabled) {
   background-color: var(--control-fill-press);
 }
 
+.st-icon-btn:not(.st-icon-btn--quiet):active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+  --press-fill: var(--control-fill-press);
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  :is(.st-btn, .st-icon-btn, .st-chip, .st-segmented__item):active:not(:disabled) {
+  :is(.st-btn, .st-chip, .st-segmented__item):active:not(:disabled) {
     scale: 0.97;
   }
 }
@@ -292,7 +306,6 @@
 @media (hover: hover) and (pointer: fine) {
   :is(
     .st-btn:not(.st-btn--primary, .st-btn--danger),
-    .st-icon-btn:not(.st-icon-btn--danger),
     .st-chip:not([aria-pressed="true"], [aria-checked="true"], .is-selected),
     .st-select,
     .st-field
@@ -300,16 +313,23 @@
     border-color: var(--control-line-strong);
   }
 
+  .st-icon-btn:not(.st-icon-btn--danger):hover:not(:disabled) {
+    --press-border: var(--control-line-strong);
+  }
+
   /* Secondary controls also lift their fill: the dark glass value over the
      globe and map, the faint ink value inside the opaque panels above.
      `:not(:active)` keeps the press fill winning while the pointer is down. */
   :is(
     .st-btn:not(.st-btn--primary, .st-btn--quiet, .st-btn--danger),
-    .st-icon-btn:not(.st-icon-btn--quiet, .st-icon-btn--danger),
     .st-chip:not([aria-pressed="true"], [aria-checked="true"], .is-selected),
     .st-select
   ):hover:not(:disabled, :active) {
     background-color: var(--control-fill-hover);
+  }
+
+  .st-icon-btn:not(.st-icon-btn--quiet, .st-icon-btn--danger):hover:not(:disabled, :active) {
+    --press-fill: var(--control-fill-hover);
   }
 
   :is(
@@ -324,8 +344,13 @@
     opacity: 0.9;
   }
 
-  :is(.st-btn--danger, .st-icon-btn--danger):hover:not(:disabled) {
+  .st-btn--danger:hover:not(:disabled) {
     border-color: color-mix(in srgb, var(--control-danger) 70%, transparent);
+    color: var(--control-danger);
+  }
+
+  .st-icon-btn--danger:hover:not(:disabled) {
+    --press-border: color-mix(in srgb, var(--control-danger) 70%, transparent);
     color: var(--control-danger);
   }
 }
@@ -342,27 +367,64 @@
    keeps the baseline wherever it mounts. Position and the tooltip ::after stay
    in living-atlas.css. */
 :where(.living-atlas, .journey-composer, .journey-story-backdrop, .journey-playback) :where(.icon-action-button) {
+  position: relative;
+  isolation: isolate;
   width: var(--control-height);
   min-width: var(--control-height);
   height: var(--control-height);
   display: inline-grid;
   place-items: center;
   padding: 0;
-  border: 1px solid var(--control-line);
+  border: 1px solid transparent;
   border-radius: var(--control-radius);
-  background: var(--control-fill);
+  background: transparent;
   color: var(--control-muted);
   cursor: pointer;
+  transition: color var(--motion-instant) ease-out;
+}
+
+/* #6 press: surface layer carries fill, border and backdrop-filter so the
+   glyph and 44px hit box stay still while the surface deforms and springs back. */
+:is(
+  .st-icon-btn,
+  :where(.living-atlas, .journey-composer, .journey-story-backdrop, .journey-playback) :where(.icon-action-button)
+)::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border: 1px solid var(--press-border, var(--control-line));
+  border-radius: inherit;
+  background: var(--press-fill, var(--control-fill));
+  backdrop-filter: var(--press-backdrop, none);
+  box-shadow: var(--press-shadow, none);
+  pointer-events: none;
   transition:
-    scale var(--motion-instant) var(--motion-ease-out),
+    transform var(--motion-spring-duration) var(--motion-ease-spring),
     background-color var(--motion-instant) ease-out,
     border-color var(--motion-instant) ease-out,
-    color var(--motion-instant) ease-out;
+    filter var(--motion-instant) ease-out;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :where(.living-atlas, .journey-composer, .journey-story-backdrop, .journey-playback) :where(.icon-action-button:active:not(:disabled)) {
-    scale: 0.97;
+  :is(
+    .st-icon-btn,
+    :where(.living-atlas, .journey-composer, .journey-story-backdrop, .journey-playback) :where(.icon-action-button)
+  ):active:not(:disabled, [aria-disabled="true"], [aria-busy="true"])::before {
+    transform: scale(1.04, 0.94);
+    transition:
+      transform var(--motion-instant) var(--motion-ease-out),
+      background-color var(--motion-instant) ease-out,
+      border-color var(--motion-instant) ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    .st-icon-btn,
+    :where(.living-atlas, .journey-composer, .journey-story-backdrop, .journey-playback) :where(.icon-action-button)
+  ):active:not(:disabled, [aria-disabled="true"], [aria-busy="true"])::before {
+    filter: brightness(1.12);
   }
 }
 
@@ -387,9 +449,9 @@
 }
 @media (forced-colors: active) {
   :where(.journey-story-backdrop, .journey-book, .journey-book-3d, .journey-stream) .icon-action-button {
-    border-color: ButtonText;
+    --press-border: ButtonText;
+    --press-fill: ButtonFace;
     color: ButtonText;
-    background: ButtonFace;
   }
   :where(.journey-story-backdrop, .journey-book, .journey-book-3d, .journey-stream) .icon-action-button:disabled {
     opacity: 1;

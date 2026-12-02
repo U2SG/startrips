@@ -253,3 +253,25 @@ export function springElementTo(
   }
   return { finished, cancel: () => cancel(state, run) };
 }
+
+export const SPRING_EASING_DURATION_MS = 500;
+
+/** Sample `stepSpring` from 0 to 1 into a CSS `linear()` timing function. */
+export function springLinearEasing(
+  durationMs: number = SPRING_EASING_DURATION_MS,
+  steps: number = 32,
+  stiffness: number = motionTokens.spring.stiffness,
+  damping: number = motionTokens.spring.damping,
+): string {
+  const durationSeconds = durationMs / 1000;
+  const points: string[] = [];
+  for (let index = 0; index <= steps; index += 1) {
+    if (index === 0) points.push("0");
+    else if (index === steps) points.push("1");
+    else {
+      const value = stepSpring({ position: 0, velocity: 0 }, 1, (index / steps) * durationSeconds, stiffness, damping);
+      points.push(String(Number(value.position.toFixed(4))));
+    }
+  }
+  return `linear(${points.join(", ")})`;
+}

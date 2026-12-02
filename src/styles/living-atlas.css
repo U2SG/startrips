@@ -1830,6 +1830,8 @@ button.living-atlas-globe__pick {
 /* Idle: the family's icon circle. During an upload, delete or save it widens
    into a status pill (docs/mobile-control-grammar.md). */
 .journey-story > header > .journey-story__close {
+  position: relative;
+  isolation: isolate;
   flex: 0 0 var(--mobile-control-hit-size, 44px);
   width: var(--mobile-control-hit-size, 44px);
   height: var(--mobile-control-hit-size, 44px);
@@ -1838,9 +1840,11 @@ button.living-atlas-globe__pick {
   justify-content: center;
   gap: var(--mobile-control-cluster-gap, 6px);
   padding: 0;
-  border: 1px solid var(--control-line);
+  border: 1px solid transparent;
   border-radius: var(--mobile-control-radius, 999px);
-  background: var(--control-fill);
+  background: transparent;
+  --press-border: var(--control-line);
+  --press-fill: var(--control-fill);
   color: var(--control-muted);
   font-size: var(--control-font-size);
   letter-spacing: var(--control-tracking);
@@ -2135,13 +2139,13 @@ button.living-atlas-globe__pick {
 
 .icon-action-button.is-destructive-secondary:focus-visible {
   color: #c28e78;
-  border-color: rgba(194, 142, 120, 0.55);
+  --press-border: rgba(194, 142, 120, 0.55);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .icon-action-button.is-destructive-secondary:hover:not(:disabled) {
     color: #c28e78;
-    border-color: rgba(194, 142, 120, 0.55);
+    --press-border: rgba(194, 142, 120, 0.55);
   }
 }
 
@@ -7241,16 +7245,20 @@ button.living-atlas__globe-focus-exit {
   }
 
   .journey-story__mobile-video-nav button {
+    position: relative;
+    isolation: isolate;
     width: var(--mobile-control-hit-size, 44px);
     height: var(--mobile-control-hit-size, 44px);
     display: grid;
     place-items: center;
     padding: 0;
-    border: 1px solid rgba(118, 227, 211, 0.18);
+    border: 1px solid transparent;
     border-radius: var(--mobile-control-radius, 999px);
-    background: rgba(2, 10, 11, 0.46);
+    background: transparent;
+    --press-border: rgba(118, 227, 211, 0.18);
+    --press-fill: rgba(2, 10, 11, 0.46);
+    --press-backdrop: blur(12px);
     color: rgba(224, 242, 235, 0.82);
-    backdrop-filter: blur(12px);
     cursor: pointer;
   }
 
@@ -7260,13 +7268,13 @@ button.living-atlas__globe-focus-exit {
   }
 
   .journey-story__mobile-video-nav button:focus-visible:not(:disabled) {
-    border-color: rgba(118, 227, 211, 0.56);
+    --press-border: rgba(118, 227, 211, 0.56);
     color: #eef7f3;
   }
 
   @media (hover: hover) and (pointer: fine) {
     .journey-story__mobile-video-nav button:hover:not(:disabled) {
-      border-color: rgba(118, 227, 211, 0.56);
+      --press-border: rgba(118, 227, 211, 0.56);
       color: #eef7f3;
     }
   }
@@ -7275,6 +7283,7 @@ button.living-atlas__globe-focus-exit {
   .journey-story__mobile-media-play,
   .journey-story__mobile-media-fullscreen {
     position: absolute;
+    isolation: isolate;
     top: 12px;
     right: 12px;
     width: var(--mobile-control-hit-size, 44px);
@@ -7284,12 +7293,14 @@ button.living-atlas__globe-focus-exit {
     display: grid;
     place-items: center;
     padding: 0;
-    border: 1px solid rgba(118, 227, 211, 0.18);
+    border: 1px solid transparent;
     border-radius: var(--mobile-control-radius, 999px);
-    background: rgba(2, 10, 11, 0.46);
+    background: transparent;
+    --press-border: rgba(118, 227, 211, 0.18);
+    --press-fill: rgba(2, 10, 11, 0.46);
+    --press-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+    --press-backdrop: blur(12px);
     color: rgba(224, 242, 235, 0.82);
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
-    backdrop-filter: blur(12px);
     pointer-events: auto;
   }
 
@@ -7318,8 +7329,8 @@ button.living-atlas__globe-focus-exit {
   }
 
   .journey-story__mobile-media-play.is-active {
-    border-color: rgba(118, 227, 211, 0.34);
-    background: rgba(8, 28, 26, 0.76);
+    --press-border: rgba(118, 227, 211, 0.34);
+    --press-fill: rgba(8, 28, 26, 0.76);
     color: rgba(238, 250, 246, 0.96);
   }
 
@@ -7535,14 +7546,18 @@ button.living-atlas__globe-focus-exit {
   }
 
   .journey-story-fullscreen[data-mobile-layout="true"] .journey-story-fullscreen__close {
+    isolation: isolate;
     top: calc(env(safe-area-inset-top) + 12px);
     right: calc(12px + env(safe-area-inset-right, 0px));
     width: var(--mobile-control-hit-size, 44px);
     height: var(--mobile-control-hit-size, 44px);
     border-radius: var(--mobile-control-radius, 999px);
-    border-color: rgba(203, 241, 193, 0.18);
-    background: rgba(2, 8, 8, 0.46);
-    backdrop-filter: blur(10px);
+    border-color: transparent;
+    background: transparent;
+    backdrop-filter: none;
+    --press-border: rgba(203, 241, 193, 0.18);
+    --press-fill: rgba(2, 8, 8, 0.46);
+    --press-backdrop: blur(10px);
   }
 
   .journey-story-fullscreen[data-mobile-layout="true"] .journey-story-fullscreen__nav {
@@ -8066,26 +8081,87 @@ button.living-atlas__globe-focus-exit {
 }
 
 .mobile-v2__header nav button {
-  transition:
-    scale var(--motion-instant, 120ms) var(--motion-ease-out),
-    border-color var(--motion-instant, 120ms) ease-out;
+  position: relative;
+  isolation: isolate;
+  border-color: transparent;
+  background: transparent;
+  backdrop-filter: none;
+  --press-border: rgba(118, 198, 188, 0.17);
+  --press-fill: rgba(2, 10, 11, 0.48);
+  --press-backdrop: blur(14px);
 }
 
-/* Feedback lands on press. Reduced motion keeps the border and drops the scale. */
+/* Feedback lands on press. Reduced motion keeps the border and drops the deformation. */
 .mobile-v2__header nav button:active:not(:disabled) {
-  scale: 0.97;
-  border-color: var(--atlas-line-strong);
+  --press-border: var(--atlas-line-strong);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .mobile-v2__header nav button:hover:not(:disabled) {
-    border-color: var(--atlas-line-strong);
+    --press-border: var(--atlas-line-strong);
+  }
+}
+
+/* #6 press: icon-circle surface layer deforms and springs back while the
+   glyph and 44px hit box stay still. */
+:is(
+  .journey-story > header > .journey-story__close,
+  .journey-story__mobile-video-nav button,
+  .journey-story__mobile-media-menu-trigger,
+  .journey-story__mobile-media-play,
+  .journey-story__mobile-media-fullscreen,
+  .journey-story-fullscreen[data-mobile-layout="true"] .journey-story-fullscreen__close,
+  .mobile-v2__header nav button,
+  .mobile-v2__picker > header button
+)::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border: 1px solid var(--press-border, var(--control-line));
+  border-radius: inherit;
+  background: var(--press-fill, var(--control-fill));
+  backdrop-filter: var(--press-backdrop, none);
+  box-shadow: var(--press-shadow, none);
+  pointer-events: none;
+  transition:
+    transform var(--motion-spring-duration) var(--motion-ease-spring),
+    background-color var(--motion-instant) ease-out,
+    border-color var(--motion-instant) ease-out,
+    filter var(--motion-instant) ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(
+    .journey-story > header > .journey-story__close:not(.is-status),
+    .journey-story__mobile-video-nav button,
+    .journey-story__mobile-media-menu-trigger,
+    .journey-story__mobile-media-play,
+    .journey-story__mobile-media-fullscreen,
+    .journey-story-fullscreen[data-mobile-layout="true"] .journey-story-fullscreen__close,
+    .mobile-v2__header nav button,
+    .mobile-v2__picker > header button
+  ):active:not(:disabled, [aria-disabled="true"], [aria-busy="true"])::before {
+    transform: scale(1.04, 0.94);
+    transition:
+      transform var(--motion-instant) var(--motion-ease-out),
+      background-color var(--motion-instant) ease-out,
+      border-color var(--motion-instant) ease-out;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mobile-v2__header nav button:active:not(:disabled) {
-    scale: none;
+  :is(
+    .journey-story > header > .journey-story__close:not(.is-status),
+    .journey-story__mobile-video-nav button,
+    .journey-story__mobile-media-menu-trigger,
+    .journey-story__mobile-media-play,
+    .journey-story__mobile-media-fullscreen,
+    .journey-story-fullscreen[data-mobile-layout="true"] .journey-story-fullscreen__close,
+    .mobile-v2__header nav button,
+    .mobile-v2__picker > header button
+  ):active:not(:disabled, [aria-disabled="true"], [aria-busy="true"])::before {
+    filter: brightness(1.12);
   }
 }
 
@@ -8659,14 +8735,18 @@ button.living-atlas__globe-focus-exit {
 }
 
 .mobile-v2__picker > header button {
+  position: relative;
+  isolation: isolate;
   width: var(--mobile-control-hit-size, 44px);
   height: var(--mobile-control-hit-size, 44px);
   display: grid;
   place-items: center;
   padding: 0;
-  border: 1px solid var(--control-line);
+  border: 1px solid transparent;
   border-radius: var(--mobile-control-radius, 999px);
-  background: var(--control-fill);
+  background: transparent;
+  --press-border: var(--control-line);
+  --press-fill: var(--control-fill);
   color: rgba(225, 239, 233, 0.84);
 }
 
@@ -10566,7 +10646,6 @@ body:has(.journey-share) .account-dock {
   .journey-composer__footer button,
   .journey-composer__task-back,
   .journey-composer__import-shortcut,
-  .journey-composer .icon-action-button,
   .journey-location-search > button,
   .journey-coordinate-fields > button,
   .journey-route-draft__expanded > button,

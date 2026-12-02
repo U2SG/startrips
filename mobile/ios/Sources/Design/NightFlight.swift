@@ -32,6 +32,8 @@ enum NightFlight {
     // MARK: Motion (two springs; Reduce Motion falls back to a short fade)
     static let snappy = Animation.spring(response: 0.32, dampingFraction: 0.86)
     static let gentle = Animation.spring(response: 0.5, dampingFraction: 0.9)
+    static let pressScale = CGSize(width: 1.04, height: 0.94)
+    static let pressReducedOpacity = 0.72
     static func motion(_ animation: Animation, reduceMotion: Bool) -> Animation {
         reduceMotion ? .easeInOut(duration: 0.18) : animation
     }
@@ -96,20 +98,46 @@ extension View {
     func nightFlightMuted() -> some View { modifier(NightFlightMuted()) }
 }
 
+/// Organic press deformation driven by `NightFlight.snappy`. Under Reduce Motion
+/// it falls back to the 0.72 opacity feedback; disabled buttons stay still.
+struct NightFlightPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed && isEnabled
+        configuration.label
+            .scaleEffect(x: pressed && !reduceMotion ? NightFlight.pressScale.width : 1,
+                         y: pressed && !reduceMotion ? NightFlight.pressScale.height : 1)
+            .opacity(pressed && reduceMotion ? NightFlight.pressReducedOpacity : 1)
+            .animation(reduceMotion ? nil : NightFlight.snappy, value: pressed)
+    }
+}
+
 /// Primary pill action: ink fill (gold is reserved for selection, not actions).
 struct NightFlightPillButtonStyle: ButtonStyle {
     var prominent = true
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed && isEnabled
         configuration.label
             .font(.headline)
             .padding(.horizontal, NightFlight.grid(5))
             .frame(maxWidth: .infinity, minHeight: 52)
             .foregroundStyle(prominent ? NightFlight.background : NightFlight.ink)
-            .background(Capsule().fill(prominent ? NightFlight.ink : Color.clear))
-            .overlay(Capsule().strokeBorder(prominent ? Color.clear
-                : (contrast == .increased ? NightFlight.strokeHighContrast : NightFlight.stroke.opacity(2.5)), lineWidth: 1))
+            .background {
+                Capsule()
+                    .fill(prominent ? NightFlight.ink : Color.clear)
+                    .overlay(Capsule().strokeBorder(prominent ? Color.clear
+                        : (contrast == .increased ? NightFlight.strokeHighContrast : NightFlight.stroke.opacity(2.5)), lineWidth: 1))
+                    .scaleEffect(x: pressed && !reduceMotion ? NightFlight.pressScale.width : 1,
+                                 y: pressed && !reduceMotion ? NightFlight.pressScale.height : 1)
+                    .animation(reduceMotion ? nil : NightFlight.snappy, value: pressed)
+            }
             .contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.72 : 1)
+            .opacity(pressed && reduceMotion ? NightFlight.pressReducedOpacity : 1)
     }
 }
