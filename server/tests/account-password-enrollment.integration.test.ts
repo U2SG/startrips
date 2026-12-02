@@ -622,21 +622,21 @@ describe("first password enrollment", () => {
     expect(await auditRows(fixture.userId)).toHaveLength(audit.length);
   });
 
-  it("refuses rather than duplicating when a credential row already occupies the identity", async () => {
-    // Better Auth skips a null-password `credential` row when it looks for an
-    // existing password, so this reaches its insert and the durable
-    // `account_provider_subject_unique` index answers. #198 rule: a unique
-    // violation is the database reporting the real state, not a bug to
-    // pre-empt with a read.
+  it("fills an empty credential row of the same user instead of duplicating it", async () => {
+    // Better Auth 1.7's `setPassword` finds the user's own null-password
+    // `credential` row and sets the password on it in place (1.6 skipped it,
+    // reached its insert and hit `account_provider_subject_unique`). The row is
+    // keyed by this user's id, so no other identity is touched, and there is
+    // still exactly one credential row afterwards.
     const fixture = await seedUser("occupied", { credential: "empty" });
     const grant = await grantFor(fixture);
 
-    await expectRefusal(
-      enroll(fixture, { reverificationToken: grant.token }),
-      "PASSWORD_ENROLL_ALREADY_SET",
-    );
-    expect(await credentialAccounts(fixture.userId))
-      .toEqual([{ accountId: fixture.userId, password: null }]);
+    await expect(enroll(fixture, { reverificationToken: grant.token }))
+      .resolves.toMatchObject({ enrolled: true });
+    const rows = await credentialAccounts(fixture.userId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.accountId).toBe(fixture.userId);
+    expect(rows[0]!.password).toBeTruthy();
   });
 });
 
