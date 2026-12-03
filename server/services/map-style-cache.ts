@@ -6,9 +6,13 @@ import { serverConfig } from "../config";
 const OPENFREEMAP_ORIGIN = "https://tiles.openfreemap.org";
 const TERRAIN_ORIGIN = "https://tiles.mapterhorn.com";
 const MAX_TERRAIN_ZOOM = 12;
+// OpenFreeMap names its TileJSON `planet`, or `backup_planet` while it serves
+// from the backup archive; the style switches between them without notice.
+const TILEJSON_PATHS = new Set(["planet", "backup_planet"]);
 const ALLOWED_PATH_PREFIXES = [
   "styles/",
   "planet/",
+  "backup_planet/",
   "fonts/",
   "sprites/",
   "natural_earth/",
@@ -73,7 +77,7 @@ export function isAllowedOpenFreemapPath(path: string): boolean {
   if (!path || path.length > 200 || path.includes("..") || path.includes("//")) {
     return false;
   }
-  return path === "planet"
+  return TILEJSON_PATHS.has(path)
     || ALLOWED_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
 
@@ -147,7 +151,7 @@ async function fetchMapAsset(path: string, accept: string): Promise<
 }
 
 export async function readMapStyleAsset(path: string): Promise<MapStyleReadResult> {
-  const isJson = path.startsWith("styles/") || path === "planet";
+  const isJson = path.startsWith("styles/") || TILEJSON_PATHS.has(path);
   const terrain = isAllowedMapTerrainPath(path);
   const ttlMs = isJson ? STYLE_CACHE_TTL_MS : TILE_CACHE_TTL_MS;
   const cached = await readCached(path, ttlMs);

@@ -390,6 +390,18 @@ button {
   transition-property: none !important;
 }
 
+/* Engines draw their own ring around a focused SVG group (WebKit draws it
+   after a tap), so the label paints its keyboard focus on the hit area. */
+.particle-earth-route__label:focus {
+  outline: none;
+}
+
+.particle-earth-route__label:focus-visible .particle-earth-route__label-hit {
+  stroke: var(--control-focus);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
 .particle-earth-route__label .particle-earth-route__leader,
 .particle-earth-route__label text {
   pointer-events: none;

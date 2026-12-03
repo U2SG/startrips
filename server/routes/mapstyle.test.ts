@@ -9,6 +9,8 @@ describe("mapstyle proxy validation", () => {
     expect(isAllowedOpenFreemapPath("styles/fiord")).toBe(true);
     expect(isAllowedOpenFreemapPath("planet")).toBe(true);
     expect(isAllowedOpenFreemapPath("planet/2/0/1.pbf")).toBe(true);
+    expect(isAllowedOpenFreemapPath("backup_planet")).toBe(true);
+    expect(isAllowedOpenFreemapPath("backup_planet/20261122_124456_pt/2/0/1.pbf")).toBe(true);
     expect(isAllowedOpenFreemapPath("fonts/Noto%20Sans%20Regular/0-255.pbf"))
       .toBe(true);
     expect(isAllowedOpenFreemapPath("sprites/ofm_f384/ofm.json")).toBe(true);
