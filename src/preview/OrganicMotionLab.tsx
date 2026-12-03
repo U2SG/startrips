@@ -289,8 +289,8 @@ export function OrganicMotionLab() {
   }, [renderFrame, stopLoop]);
 
   useEffect(() => {
-    // Re-create FSM whenever gBreak / gBond change, keeping current position rendered.
-    fsmRef.current = createBondStateMachine({ gBond: config.gBond, gBreak: config.gBreak });
+    // Preserve hysteresis state across slider edits; only update gBond/gBreak thresholds.
+    fsmRef.current.setConfig({ gBond: config.gBond, gBreak: config.gBreak });
     if (!layoutRef.current) measureLayoutOnce();
     renderFrame();
   }, [config, measureLayoutOnce, renderFrame]);

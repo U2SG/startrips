@@ -28,6 +28,7 @@ struct OrganicMotionLabView: View {
     @State private var dragStartOffset: CGFloat? = nil
     @State private var bonded: Bool = true
     @State private var progress: CGFloat = 0
+    @State private var dockGeneration: Int = 0
     @State private var slowMotion: Bool = false
     @State private var showOutline: Bool = false
 
@@ -144,6 +145,7 @@ struct OrganicMotionLabView: View {
                     sourceRadius: geom.sourceRadius,
                     targetRadius: geom.targetRadius,
                     dockRadii: dock,
+                    dockConfig: renderBonded ? config.dockConfig : nil,
                     displayScale: displayScale,
                     travelSpan: renderBonded ? CGFloat(config.gBreak) : nil,
                     travelDirection: variant.dragSign
@@ -154,15 +156,14 @@ struct OrganicMotionLabView: View {
 
                     if renderBonded {
                         BondGlassSurface(shape: shape)
+                        if showOutline {
+                            shape
+                                .stroke(NightFlight.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                                .allowsHitTesting(false)
+                        }
                     } else {
-                        unbondedSourceView(geom: geom)
-                        unbondedTargetView(rect: currentTarget)
-                    }
-
-                    if showOutline {
-                        shape
-                            .stroke(NightFlight.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                            .allowsHitTesting(false)
+                        unbondedSourceView(geom: geom, showOutline: showOutline)
+                        unbondedTargetView(rect: currentTarget, showOutline: showOutline)
                     }
 
                     // Source label sits cleanly over the single merged glass surface.
@@ -186,6 +187,7 @@ struct OrganicMotionLabView: View {
                             DragGesture(minimumDistance: 0)
                                 .onChanged { value in
                                     if dragStartOffset == nil {
+                                        dockGeneration += 1
                                         dragStartOffset = offset
                                     }
                                     let base = dragStartOffset ?? 0
@@ -277,19 +279,30 @@ struct OrganicMotionLabView: View {
     }
 
     @ViewBuilder
-    private func unbondedSourceView(geom: StageGeometry) -> some View {
+    private func unbondedSourceView(geom: StageGeometry, showOutline: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: geom.sourceRadius, style: .circular)
         Color.clear
             .frame(width: geom.source.width, height: geom.source.height)
-            .nightFlightSurface(RoundedRectangle(cornerRadius: geom.sourceRadius, style: .circular))
+            .nightFlightSurface(shape)
+            .overlay {
+                if showOutline {
+                    shape.stroke(NightFlight.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                }
+            }
             .position(x: geom.source.midX, y: geom.source.midY)
             .allowsHitTesting(false)
     }
 
     @ViewBuilder
-    private func unbondedTargetView(rect: CGRect) -> some View {
+    private func unbondedTargetView(rect: CGRect, showOutline: Bool) -> some View {
         Color.clear
             .frame(width: rect.width, height: rect.height)
             .nightFlightSurface(Circle())
+            .overlay {
+                if showOutline {
+                    Circle().stroke(NightFlight.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                }
+            }
             .position(x: rect.midX, y: rect.midY)
             .allowsHitTesting(false)
     }
@@ -303,30 +316,48 @@ struct OrganicMotionLabView: View {
     }
 
     private func rebuildStateMachine() {
-        if var next = try? BondStateMachine(config: config.stateConfig) {
-            if let snap = try? next.update(gap: Double(offset)) {
-                bonded = snap.state == .bonded
-                progress = CGFloat(snap.progress)
-            }
-            fsm = next
+        do {
+            try fsm.updateConfig(config.stateConfig)
+            let snap = try fsm.update(gap: Double(offset))
+            bonded = snap.state == .bonded
+            progress = CGFloat(snap.progress)
+        } catch {
+            // Slider ranges keep gBreak > gBond; ignore any transient out-of-range value.
         }
     }
 
     private func resetStage(animated: Bool) {
         dragStartOffset = nil
-        let action = {
+        dockGeneration += 1
+        let generation = dockGeneration
+
+        guard animated else {
             offset = 0
             bonded = true
             progress = 0
+            if var next = try? BondStateMachine(config: config.stateConfig) {
+                _ = try? next.update(gap: 0)
+                fsm = next
+            }
+            return
         }
-        if animated {
-            withAnimation(releaseAnimation) { action() }
+
+        if bonded {
+            // Already bonded: `BondShape.animatableData` (`progress`) and `offset` spring together.
+            withAnimation(releaseAnimation) {
+                offset = 0
+                progress = 0
+            }
+            _ = try? fsm.update(gap: 0)
         } else {
-            action()
-        }
-        if var next = try? BondStateMachine(config: config.stateConfig) {
-            _ = try? next.update(gap: 0)
-            fsm = next
+            // Detached reattachment: keep the target glass surface and glyph driven by the
+            // same animated `offset`, and establish the merged bond only upon actual contact.
+            withAnimation(releaseAnimation) {
+                offset = 0
+            } completion: {
+                guard dockGeneration == generation, dragStartOffset == nil else { return }
+                applyOffset(0)
+            }
         }
     }
 
