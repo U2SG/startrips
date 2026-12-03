@@ -15,7 +15,7 @@ type Vec2 = [number, number];
 
 type ParsedSegment =
   | { kind: "L"; p0: Vec2; p1: Vec2; startTangent: Vec2; endTangent: Vec2 }
-  | { kind: "A"; p0: Vec2; p1: Vec2; r: number; startTangent: Vec2; endTangent: Vec2 }
+  | { kind: "A"; p0: Vec2; p1: Vec2; r: number; center: Vec2; sweep: number; startTangent: Vec2; endTangent: Vec2 }
   | { kind: "C"; p0: Vec2; p1: Vec2; p2: Vec2; p3: Vec2; startTangent: Vec2; endTangent: Vec2 };
 
 function normalize(dx: number, dy: number): Vec2 {
@@ -73,7 +73,16 @@ function parsePathSegments(pathData: string): ParsedSegment[] {
         const oy = my + sign * (dx / d) * h;
         const startTangent = normalize(-sign * (cy - oy), sign * (cx - ox));
         const endTangent = normalize(-sign * (ny - oy), sign * (nx - ox));
-        segments.push({ kind: "A", p0: [cx, cy], p1: [nx, ny], r: rx, startTangent, endTangent });
+        segments.push({
+          kind: "A",
+          p0: [cx, cy],
+          p1: [nx, ny],
+          r: rx,
+          center: [ox, oy],
+          sweep,
+          startTangent,
+          endTangent,
+        });
       }
       cx = nx;
       cy = ny;
@@ -122,6 +131,77 @@ function assertValidPath(pathData: string) {
   const trimmed = pathData.trim();
   expect(trimmed.startsWith("M ")).toBe(true);
   expect(trimmed.endsWith("Z")).toBe(true);
+}
+
+function flattenPathToPolygon(pathData: string, curveSteps = 24): Vec2[] {
+  const segments = parsePathSegments(pathData);
+  const points: Vec2[] = [];
+  for (const seg of segments) {
+    if (points.length === 0) points.push(seg.p0);
+    if (seg.kind === "L") {
+      points.push(seg.p1);
+    } else if (seg.kind === "A") {
+      const [ox, oy] = seg.center;
+      const a0 = Math.atan2(seg.p0[1] - oy, seg.p0[0] - ox);
+      const a1 = Math.atan2(seg.p1[1] - oy, seg.p1[0] - ox);
+      let delta = a1 - a0;
+      if (seg.sweep === 1 && delta < 0) delta += 2 * Math.PI;
+      if (seg.sweep === 0 && delta > 0) delta -= 2 * Math.PI;
+      for (let step = 1; step <= curveSteps; step += 1) {
+        const a = a0 + (delta * step) / curveSteps;
+        points.push([ox + seg.r * Math.cos(a), oy + seg.r * Math.sin(a)]);
+      }
+    } else {
+      for (let step = 1; step <= curveSteps; step += 1) {
+        const t = step / curveSteps;
+        const mt = 1 - t;
+        const x = mt * mt * mt * seg.p0[0]
+          + 3 * mt * mt * t * seg.p1[0]
+          + 3 * mt * t * t * seg.p2[0]
+          + t * t * t * seg.p3[0];
+        const y = mt * mt * mt * seg.p0[1]
+          + 3 * mt * mt * t * seg.p1[1]
+          + 3 * mt * t * t * seg.p2[1]
+          + t * t * t * seg.p3[1];
+        points.push([x, y]);
+      }
+    }
+  }
+  return points;
+}
+
+function polygonBounds(pts: Vec2[]): BondRect {
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const [x, y] of pts) {
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+function polygonArea(pts: Vec2[]): number {
+  let sum = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    sum += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+  }
+  return Math.abs(sum) / 2;
+}
+
+function pointInPolygon([px, py]: Vec2, pts: Vec2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i];
+    const [xj, yj] = pts[j];
+    const intersects = (yi > py) !== (yj > py)
+      && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
+    if (intersects) inside = !inside;
+  }
+  return inside;
 }
 
 describe("bond shared fixtures — dock radii (DOCK-01..06)", () => {
@@ -334,6 +414,41 @@ describe("bond shared fixtures — rOut facing corners, t=s continuity, and G1 t
       }
     }
   });
+
+  it(`${fixtures.pathCases.degenerateEdgeContact.id}: ${fixtures.pathCases.degenerateEdgeContact.description}`, () => {
+    const c = fixtures.pathCases.degenerateEdgeContact;
+    const dock = computeDockRadii(c.gap, c.config);
+    const pathData = computeBondPath({
+      source: c.source,
+      target: c.target,
+      axis: c.axis as BondAxis,
+      state: "bonded",
+      progress: c.gap / c.gBreak,
+      radii: { source: c.sourceRadius, target: c.targetRadius, dock },
+      dpr: c.dpr,
+    });
+    assertValidPath(pathData);
+    expect(pathData.match(/\bM\b/g)?.length).toBe(1);
+    expect(pathData.match(/\bZ\b/g)?.length).toBe(1);
+
+    const poly = flattenPathToPolygon(pathData);
+    const bounds = polygonBounds(poly);
+    expect(bounds.x).toBeCloseTo(c.expectedBounds.x, 1);
+    expect(bounds.y).toBeCloseTo(c.expectedBounds.y, 1);
+    expect(bounds.width).toBeCloseTo(c.expectedBounds.width, 1);
+    expect(bounds.height).toBeCloseTo(c.expectedBounds.height, 1);
+
+    const area = polygonArea(poly);
+    expect(area).toBeGreaterThan(8000);
+    expect(area).toBeLessThanOrEqual(c.maxArea);
+
+    for (const pt of c.insideProbes) {
+      expect(pointInPolygon([pt.x, pt.y], poly), `inside probe (${pt.x}, ${pt.y})`).toBe(true);
+    }
+    for (const pt of c.outsideProbes) {
+      expect(pointInPolygon([pt.x, pt.y], poly), `outside probe (${pt.x}, ${pt.y})`).toBe(false);
+    }
+  });
 });
 
 describe("deriveBondConfig & computeBondGap", () => {
@@ -428,6 +543,51 @@ describe("computeBondPath", () => {
       expect(width).toBeLessThan(prevWidth);
       prevWidth = width;
     }
+  });
+
+  it("preserves exact union silhouette under overlapping and bottom-edge degenerate contact with rInMax=0", () => {
+    // Negative overlap (-4px) on left edge with rInMax=0 must not fill bounding-box corners.
+    const leftEdge: BondRect = { x: 0, y: 24, width: 24, height: 272 };
+    const overlappingOrb: BondRect = { x: 20, y: 138, width: 44, height: 44 };
+    const zeroDock = computeDockRadii(0, { D: 35.2, s: 0.48, rInMax: 0, rOutMax: 14.3 });
+    const leftPath = computeBondPath({
+      source: leftEdge,
+      target: overlappingOrb,
+      axis: "x",
+      state: "bonded",
+      progress: 0,
+      radii: { source: 0, target: 22, dock: zeroDock },
+      dpr: 2,
+    });
+    assertValidPath(leftPath);
+    expect(leftPath.match(/\bM\b/g)?.length).toBe(1);
+    expect(leftPath.match(/\bZ\b/g)?.length).toBe(1);
+    const leftPoly = flattenPathToPolygon(leftPath);
+    expect(pointInPolygon([40, 60], leftPoly)).toBe(false);
+    expect(pointInPolygon([40, 260], leftPoly)).toBe(false);
+    expect(pointInPolygon([12, 60], leftPoly)).toBe(true);
+    expect(pointInPolygon([42, 160], leftPoly)).toBe(true);
+
+    // Bottom edge (Y axis, dir=-1) docked with rInMax=0 must keep empty side corners outside.
+    const bottomEdge: BondRect = { x: 24, y: 296, width: 272, height: 24 };
+    const bottomOrb: BondRect = { x: 138, y: 252, width: 44, height: 44 };
+    const bottomPath = computeBondPath({
+      source: bottomEdge,
+      target: bottomOrb,
+      axis: "y",
+      state: "bonded",
+      progress: 0,
+      radii: { source: 0, target: 22, dock: zeroDock },
+      dpr: 2,
+    });
+    assertValidPath(bottomPath);
+    expect(bottomPath.match(/\bM\b/g)?.length).toBe(1);
+    expect(bottomPath.match(/\bZ\b/g)?.length).toBe(1);
+    const bottomPoly = flattenPathToPolygon(bottomPath);
+    expect(pointInPolygon([60, 270], bottomPoly)).toBe(false);
+    expect(pointInPolygon([260, 270], bottomPoly)).toBe(false);
+    expect(pointInPolygon([60, 308], bottomPoly)).toBe(true);
+    expect(pointInPolygon([160, 274], bottomPoly)).toBe(true);
   });
 
   it("returns two separate closed subpaths when detached or approaching", () => {

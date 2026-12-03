@@ -227,6 +227,10 @@ export function computeBondGap(source: BondRect, target: BondRect, axis: BondAxi
 type Point = { u: number; v: number };
 type CanonicalRect = { u0: number; u1: number; v0: number; v1: number; w: number; h: number };
 type Attach = { u: number; v: number; tu: number; tv: number; onArc: boolean };
+type EnvelopePiece =
+  | { kind: "line"; id: number; uStart: number; uEnd: number; v: number }
+  | { kind: "arc"; id: number; uStart: number; uEnd: number; cx: number; cy: number; r: number; sign: -1 | 1 };
+type EnvelopeRun = { u0: number; u1: number; piece: EnvelopePiece };
 
 function fmt(value: number): string {
   const normalized = Math.abs(value) < 1e-7 ? 0 : value;
@@ -291,6 +295,302 @@ function canonicalRoundedRectSubpath(
   if (rLeft > 1e-4) parts.push(arc(rLeft, rect.u0, rect.v1 - rLeft));
   parts.push(`L ${pt(rect.u0, rect.v0 + rLeft)}`);
   if (rLeft > 1e-4) parts.push(arc(rLeft, rect.u0 + rLeft, rect.v0));
+  parts.push("Z");
+  return parts.join(" ");
+}
+
+function makeEnvelopePieces(
+  rect: CanonicalRect,
+  rLeft: number,
+  rRight: number,
+  isTop: boolean,
+  idOffset: number,
+): EnvelopePiece[] {
+  const sign: -1 | 1 = isTop ? -1 : 1;
+  const pieces: EnvelopePiece[] = [];
+  if (rLeft > 1e-4) {
+    pieces.push({
+      kind: "arc",
+      id: idOffset,
+      uStart: rect.u0,
+      uEnd: rect.u0 + rLeft,
+      cx: rect.u0 + rLeft,
+      cy: isTop ? rect.v0 + rLeft : rect.v1 - rLeft,
+      r: rLeft,
+      sign,
+    });
+  }
+  if (rect.u1 - rRight > rect.u0 + rLeft + 1e-6) {
+    pieces.push({
+      kind: "line",
+      id: idOffset + 1,
+      uStart: rect.u0 + rLeft,
+      uEnd: rect.u1 - rRight,
+      v: isTop ? rect.v0 : rect.v1,
+    });
+  }
+  if (rRight > 1e-4) {
+    pieces.push({
+      kind: "arc",
+      id: idOffset + 2,
+      uStart: rect.u1 - rRight,
+      uEnd: rect.u1,
+      cx: rect.u1 - rRight,
+      cy: isTop ? rect.v0 + rRight : rect.v1 - rRight,
+      r: rRight,
+      sign,
+    });
+  }
+  return pieces;
+}
+
+function evalEnvelopePiece(piece: EnvelopePiece, u: number): number {
+  if (piece.kind === "line") return piece.v;
+  const dx = clamp(u - piece.cx, -piece.r, piece.r);
+  const dy = Math.sqrt(Math.max(0, piece.r * piece.r - dx * dx));
+  return piece.cy + piece.sign * dy;
+}
+
+function findEnvelopePieceAt(pieces: EnvelopePiece[], u: number): EnvelopePiece | null {
+  for (const piece of pieces) {
+    if (u >= piece.uStart - 1e-7 && u <= piece.uEnd + 1e-7) return piece;
+  }
+  return null;
+}
+
+function evalEnvelopeAt(pieces: EnvelopePiece[], u: number): number | null {
+  const piece = findEnvelopePieceAt(pieces, u);
+  return piece ? evalEnvelopePiece(piece, u) : null;
+}
+
+function intersectEnvelopePieces(a: EnvelopePiece, b: EnvelopePiece): number[] {
+  const lo = Math.max(a.uStart, b.uStart);
+  const hi = Math.min(a.uEnd, b.uEnd);
+  if (hi <= lo + 1e-7) return [];
+
+  if (a.kind === "line" && b.kind === "line") return [];
+
+  if (a.kind === "line" || b.kind === "line") {
+    const line = a.kind === "line" ? a : (b as Extract<EnvelopePiece, { kind: "line" }>);
+    const arc = a.kind === "arc" ? a : (b as Extract<EnvelopePiece, { kind: "arc" }>);
+    const dy = line.v - arc.cy;
+    const disc = arc.r * arc.r - dy * dy;
+    if (arc.sign * dy < -1e-7 || disc < 0) return [];
+    const du = Math.sqrt(Math.max(0, disc));
+    const hits: number[] = [];
+    for (const candidate of [arc.cx - du, arc.cx + du]) {
+      if (candidate > lo + 1e-7 && candidate < hi - 1e-7) hits.push(candidate);
+    }
+    return hits;
+  }
+
+  const dx = b.cx - a.cx;
+  const dy = b.cy - a.cy;
+  const d2 = dx * dx + dy * dy;
+  const d = Math.sqrt(d2);
+  if (d <= 1e-7 || d > a.r + b.r + 1e-7 || d < Math.abs(a.r - b.r) - 1e-7) return [];
+
+  const aDist = (a.r * a.r - b.r * b.r + d2) / (2 * d);
+  const h2 = a.r * a.r - aDist * aDist;
+  if (h2 < -1e-7) return [];
+  const h = Math.sqrt(Math.max(0, h2));
+  const mx = a.cx + (aDist * dx) / d;
+  const my = a.cy + (aDist * dy) / d;
+  const hits: number[] = [];
+  for (const s of [1, -1]) {
+    const px = mx + (s * h * -dy) / d;
+    const py = my + (s * h * dx) / d;
+    if (
+      px > lo + 1e-7
+      && px < hi - 1e-7
+      && a.sign * (py - a.cy) >= -1e-5
+      && b.sign * (py - b.cy) >= -1e-5
+    ) {
+      hits.push(px);
+    }
+  }
+  return hits;
+}
+
+function buildEnvelopeRuns(
+  piecesA: EnvelopePiece[],
+  piecesB: EnvelopePiece[],
+  bridge: EnvelopePiece | null,
+  isTop: boolean,
+): EnvelopeRun[] {
+  const rawUs: number[] = [];
+  for (const p of piecesA) rawUs.push(p.uStart, p.uEnd);
+  for (const p of piecesB) rawUs.push(p.uStart, p.uEnd);
+  if (bridge) rawUs.push(bridge.uStart, bridge.uEnd);
+  for (const pa of piecesA) {
+    for (const pb of piecesB) {
+      rawUs.push(...intersectEnvelopePieces(pa, pb));
+    }
+  }
+  rawUs.sort((x, y) => x - y);
+  const us: number[] = [];
+  for (const u of rawUs) {
+    if (us.length === 0 || u - us[us.length - 1] > 1e-6) us.push(u);
+  }
+
+  const runs: EnvelopeRun[] = [];
+  for (let i = 0; i + 1 < us.length; i += 1) {
+    const u0 = us[i];
+    const u1 = us[i + 1];
+    if (u1 - u0 <= 1e-6) continue;
+    const uMid = (u0 + u1) / 2;
+    const candidates: EnvelopePiece[] = [];
+    const pa = findEnvelopePieceAt(piecesA, uMid);
+    const pb = findEnvelopePieceAt(piecesB, uMid);
+    if (pa) candidates.push(pa);
+    if (pb) candidates.push(pb);
+    if (bridge && uMid >= bridge.uStart - 1e-7 && uMid <= bridge.uEnd + 1e-7) candidates.push(bridge);
+    if (candidates.length === 0) continue;
+
+    let winner = candidates[0];
+    let bestV = evalEnvelopePiece(winner, uMid);
+    for (let j = 1; j < candidates.length; j += 1) {
+      const v = evalEnvelopePiece(candidates[j], uMid);
+      if (isTop ? v < bestV - 1e-7 : v > bestV + 1e-7) {
+        winner = candidates[j];
+        bestV = v;
+      }
+    }
+
+    const prev = runs[runs.length - 1];
+    const sameLine = prev
+      && prev.piece.kind === "line"
+      && winner.kind === "line"
+      && Math.abs(prev.piece.v - winner.v) <= 1e-6;
+    if (prev && Math.abs(prev.u1 - u0) <= 1e-5 && (prev.piece.id === winner.id || sameLine)) {
+      prev.u1 = u1;
+    } else {
+      runs.push({ u0, u1, piece: winner });
+    }
+  }
+  return runs;
+}
+
+/**
+ * Exact union outline of two canonical rounded rectangles when the neck solver degenerates
+ * (e.g. zero gap with zero facing radii, or overlapping/nested rects). Never fills area
+ * outside `shape(A) ∪ shape(B)`: emits one merged closed subpath when the shapes share a
+ * valid vertical contact/overlap span across their primary-axis overlap, or two separate
+ * rounded-rect subpaths if they are geometrically disjoint.
+ */
+function canonicalUnionSubpath(
+  A: CanonicalRect,
+  rAFar: number,
+  rAFace: number,
+  B: CanonicalRect,
+  rBFace: number,
+  rBFar: number,
+  fromCanonical: (u: number, v: number) => { x: number; y: number },
+): string {
+  const twoSeparate = () => [
+    canonicalRoundedRectSubpath(A, rAFar, rAFace, fromCanonical),
+    canonicalRoundedRectSubpath(B, rBFace, rBFar, fromCanonical),
+  ].join(" ");
+
+  const topA = makeEnvelopePieces(A, rAFar, rAFace, true, 0);
+  const botA = makeEnvelopePieces(A, rAFar, rAFace, false, 10);
+  const topB = makeEnvelopePieces(B, rBFace, rBFar, true, 20);
+  const botB = makeEnvelopePieces(B, rBFace, rBFar, false, 30);
+
+  let topBridge: EnvelopePiece | null = null;
+  let botBridge: EnvelopePiece | null = null;
+
+  const uOverlap0 = Math.max(A.u0, B.u0);
+  const uOverlap1 = Math.min(A.u1, B.u1);
+
+  if (uOverlap0 > uOverlap1) {
+    // Allow bridging only the sub-millipixel tolerance (<= 1e-3) where du <= 1e-3 triggers fallback.
+    if (uOverlap0 - uOverlap1 > 1e-3) return twoSeparate();
+    const aFirst = A.u1 <= B.u0;
+    const uLeft = aFirst ? A.u1 : B.u1;
+    const uRight = aFirst ? B.u0 : A.u0;
+    const tL = evalEnvelopeAt(aFirst ? topA : topB, uLeft);
+    const bL = evalEnvelopeAt(aFirst ? botA : botB, uLeft);
+    const tR = evalEnvelopeAt(aFirst ? topB : topA, uRight);
+    const bR = evalEnvelopeAt(aFirst ? botB : botA, uRight);
+    if (tL === null || bL === null || tR === null || bR === null) return twoSeparate();
+    const vTop = Math.max(tL, tR);
+    const vBot = Math.min(bL, bR);
+    if (vBot - vTop <= 1e-3) return twoSeparate();
+    topBridge = { kind: "line", id: 40, uStart: uLeft, uEnd: uRight, v: vTop };
+    botBridge = { kind: "line", id: 41, uStart: uLeft, uEnd: uRight, v: vBot };
+  } else {
+    // Because vTop(u) and -vBot(u) are convex on [uOverlap0, uOverlap1], the intervals I_A(u) and
+    // I_B(u) intersect across the entire overlap iff they intersect at both endpoints and share a
+    // positive contact span at the midpoint.
+    const checkU = (u: number): number => {
+      const tA = evalEnvelopeAt(topA, u);
+      const bA = evalEnvelopeAt(botA, u);
+      const tB = evalEnvelopeAt(topB, u);
+      const bB = evalEnvelopeAt(botB, u);
+      if (tA === null || bA === null || tB === null || bB === null) return -1;
+      return Math.min(bA, bB) - Math.max(tA, tB);
+    };
+    const spanStart = checkU(uOverlap0);
+    const spanEnd = checkU(uOverlap1);
+    const spanMid = checkU((uOverlap0 + uOverlap1) / 2);
+    if (spanStart < -1e-3 || spanEnd < -1e-3 || spanMid <= 1e-3) {
+      return twoSeparate();
+    }
+  }
+
+  const topRuns = buildEnvelopeRuns(topA, topB, topBridge, true);
+  const botRuns = buildEnvelopeRuns(botA, botB, botBridge, false);
+  if (topRuns.length === 0 || botRuns.length === 0) return twoSeparate();
+
+  const pt = (u: number, v: number): string => {
+    const p2 = fromCanonical(u, v);
+    return `${fmt(p2.x)} ${fmt(p2.y)}`;
+  };
+  const arc = (r: number, u: number, v: number): string => `A ${fmt(r)} ${fmt(r)} 0 0 1 ${pt(u, v)}`;
+
+  const startU = topRuns[0].u0;
+  const startV = evalEnvelopePiece(topRuns[0].piece, startU);
+  let curU = startU;
+  let curV = startV;
+  const parts: string[] = [`M ${pt(curU, curV)}`];
+
+  const emitLineTo = (u: number, v: number) => {
+    if (Math.hypot(u - curU, v - curV) > 1e-4) {
+      parts.push(`L ${pt(u, v)}`);
+      curU = u;
+      curV = v;
+    }
+  };
+
+  for (const run of topRuns) {
+    const p0v = evalEnvelopePiece(run.piece, run.u0);
+    const p1v = evalEnvelopePiece(run.piece, run.u1);
+    emitLineTo(run.u0, p0v);
+    if (run.piece.kind === "line") {
+      emitLineTo(run.u1, p1v);
+    } else if (Math.hypot(run.u1 - curU, p1v - curV) > 1e-4) {
+      parts.push(arc(run.piece.r, run.u1, p1v));
+      curU = run.u1;
+      curV = p1v;
+    }
+  }
+
+  for (let i = botRuns.length - 1; i >= 0; i -= 1) {
+    const run = botRuns[i];
+    const p0v = evalEnvelopePiece(run.piece, run.u1);
+    const p1v = evalEnvelopePiece(run.piece, run.u0);
+    emitLineTo(run.u1, p0v);
+    if (run.piece.kind === "line") {
+      emitLineTo(run.u0, p1v);
+    } else if (Math.hypot(run.u0 - curU, p1v - curV) > 1e-4) {
+      parts.push(arc(run.piece.r, run.u0, p1v));
+      curU = run.u0;
+      curV = p1v;
+    }
+  }
+
+  emitLineTo(startU, startV);
   parts.push("Z");
   return parts.join(" ");
 }
@@ -599,17 +899,10 @@ export function computeBondPath(input: BondPathInput): string {
   const top = solveHalfNeckTop(A, rAFace, B, rBFace, vMin, cv, wHalf, p, rIn, overlap);
   const bottom = solveHalfNeckBottom(A, rAFace, B, rBFace, vMax, cv, wHalf, p, rIn, overlap);
 
-  // If the moving target is completely nested inside the source on the primary axis,
-  // return a single clean merged bounding outline instead of a folded neck.
+  // When the neck degenerates (zero gap with zero facing radii, or overlapping/nested rects),
+  // emit the exact union silhouette of source and target instead of their bounding box.
   if (!top || !bottom) {
-    const x0 = Math.min(input.source.x, input.target.x);
-    const y0 = Math.min(input.source.y, input.target.y);
-    const x1 = Math.max(input.source.x + input.source.width, input.target.x + input.target.width);
-    const y1 = Math.max(input.source.y + input.source.height, input.target.y + input.target.height);
-    return roundedRectSubpath(
-      { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
-      Math.max(rAFar, rBFar),
-    );
+    return canonicalUnionSubpath(A, rAFar, rAFace, B, rBFace, rBFar, fromCanonical);
   }
 
   const pt = (u: number, v: number): string => {

@@ -151,10 +151,29 @@ final class BondTests: XCTestCase {
             let maxAngleDegrees: Double
         }
 
+        struct DegenerateEdgeContactCase: Decodable {
+            let id: String
+            let description: String
+            let source: RectJSON
+            let target: RectJSON
+            let axis: String
+            let gap: Double
+            let gBreak: Double
+            let sourceRadius: Double
+            let targetRadius: Double
+            let dpr: Double
+            let config: DockConfigJSON
+            let expectedBounds: RectJSON
+            let maxArea: Double
+            let insideProbes: [PointJSON]
+            let outsideProbes: [PointJSON]
+        }
+
         struct PathCasesSection: Decodable {
             let rOutVariation: ROutVariationCase
             let splitContinuity: SplitContinuityCase
             let tangentContinuity: TangentContinuityCase
+            let degenerateEdgeContact: DegenerateEdgeContactCase
         }
 
         let tolerances: Tolerances
@@ -372,6 +391,52 @@ final class BondTests: XCTestCase {
                 XCTAssertLessThan(endAngle, g1Case.maxAngleDegrees, "\(g1Case.id) \(label) end angle at gap=\(gap)")
             }
         }
+
+        // PATH-DEGEN-01: docked 24x272 left edge + 44px orb with rInMax=0 must preserve true edge+orb union.
+        let degenCase = fixtures.pathCases.degenerateEdgeContact
+        let degenAxis = try XCTUnwrap(BondAxis(rawValue: degenCase.axis))
+        let degenDock = try BondMath.computeDockRadii(d: degenCase.gap, config: degenCase.config.config)
+        let degenShape = BondShape(
+            source: degenCase.source.cgRect, target: degenCase.target.cgRect, axis: degenAxis,
+            bonded: true, progress: CGFloat(degenCase.gap / degenCase.gBreak),
+            sourceRadius: CGFloat(degenCase.sourceRadius), targetRadius: CGFloat(degenCase.targetRadius),
+            dockRadii: degenDock, displayScale: CGFloat(degenCase.dpr)
+        )
+        let degenPath = degenShape.path(in: canvas)
+        let degenInspection = inspect(path: degenPath)
+        XCTAssertTrue(degenInspection.allFinite, "\(degenCase.id) all coordinates finite")
+        XCTAssertEqual(degenInspection.closeCount, 1, "\(degenCase.id) single closed union subpath")
+
+        let expectedRect = degenCase.expectedBounds.cgRect
+        let bounds = degenPath.boundingRect
+        XCTAssertEqual(Double(bounds.minX), Double(expectedRect.minX), accuracy: 0.1, "\(degenCase.id) minX")
+        XCTAssertEqual(Double(bounds.minY), Double(expectedRect.minY), accuracy: 0.1, "\(degenCase.id) minY")
+        XCTAssertEqual(Double(bounds.width), Double(expectedRect.width), accuracy: 0.1, "\(degenCase.id) width")
+        XCTAssertEqual(Double(bounds.height), Double(expectedRect.height), accuracy: 0.1, "\(degenCase.id) height")
+
+        for probe in degenCase.insideProbes {
+            XCTAssertTrue(degenPath.contains(probe.cgPoint), "\(degenCase.id) inside probe (\(probe.x), \(probe.y))")
+        }
+        for probe in degenCase.outsideProbes {
+            XCTAssertFalse(degenPath.contains(probe.cgPoint), "\(degenCase.id) outside probe (\(probe.x), \(probe.y))")
+        }
+
+        let step = 2.0
+        var hitCount = 0
+        var sx = Double(expectedRect.minX) + step / 2
+        while sx < Double(expectedRect.maxX) {
+            var sy = Double(expectedRect.minY) + step / 2
+            while sy < Double(expectedRect.maxY) {
+                if degenPath.contains(CGPoint(x: sx, y: sy)) {
+                    hitCount += 1
+                }
+                sy += step
+            }
+            sx += step
+        }
+        let sampledArea = Double(hitCount) * step * step
+        XCTAssertGreaterThan(sampledArea, 8000, "\(degenCase.id) sampled area covers edge + orb")
+        XCTAssertLessThanOrEqual(sampledArea, degenCase.maxArea, "\(degenCase.id) sampled area excludes empty bounding box")
     }
 
     func testConfigDerivedFromNightFlightGeometry() throws {
@@ -439,6 +504,46 @@ final class BondTests: XCTestCase {
         XCTAssertEqual(inspection.closeCount, 2)
         XCTAssertNil(shape.neckGeometry())
         XCTAssertFalse(path.contains(CGPoint(x: 158, y: 122)), "detached gap is not filled")
+    }
+
+    func testDegenerateOverlappingAndBottomEdgeContactPreserveSilhouette() throws {
+        let canvas = CGRect(x: 0, y: 0, width: 400, height: 400)
+        let zeroDock = try BondMath.computeDockRadii(
+            d: 0,
+            config: DockRadiiConfig(D: 35.2, s: 0.48, rInMax: 0, rOutMax: 14.3)
+        )
+
+        // Negative overlap (-4px) on left edge with rInMax=0.
+        let leftShape = BondShape(
+            source: CGRect(x: 0, y: 24, width: 24, height: 272),
+            target: CGRect(x: 20, y: 138, width: 44, height: 44),
+            axis: .x, bonded: true, progress: 0,
+            sourceRadius: 0, targetRadius: 22, dockRadii: zeroDock, displayScale: 2
+        )
+        let leftPath = leftShape.path(in: canvas)
+        let leftInspect = inspect(path: leftPath)
+        XCTAssertTrue(leftInspect.allFinite)
+        XCTAssertEqual(leftInspect.closeCount, 1)
+        XCTAssertFalse(leftPath.contains(CGPoint(x: 40, y: 60)))
+        XCTAssertFalse(leftPath.contains(CGPoint(x: 40, y: 260)))
+        XCTAssertTrue(leftPath.contains(CGPoint(x: 12, y: 60)))
+        XCTAssertTrue(leftPath.contains(CGPoint(x: 42, y: 160)))
+
+        // Bottom edge (Y axis, dir=-1) docked with rInMax=0.
+        let bottomShape = BondShape(
+            source: CGRect(x: 24, y: 296, width: 272, height: 24),
+            target: CGRect(x: 138, y: 252, width: 44, height: 44),
+            axis: .y, bonded: true, progress: 0,
+            sourceRadius: 0, targetRadius: 22, dockRadii: zeroDock, displayScale: 2
+        )
+        let bottomPath = bottomShape.path(in: canvas)
+        let bottomInspect = inspect(path: bottomPath)
+        XCTAssertTrue(bottomInspect.allFinite)
+        XCTAssertEqual(bottomInspect.closeCount, 1)
+        XCTAssertFalse(bottomPath.contains(CGPoint(x: 60, y: 270)))
+        XCTAssertFalse(bottomPath.contains(CGPoint(x: 260, y: 270)))
+        XCTAssertTrue(bottomPath.contains(CGPoint(x: 60, y: 308)))
+        XCTAssertTrue(bottomPath.contains(CGPoint(x: 160, y: 274)))
     }
 
     private struct PathInspection {

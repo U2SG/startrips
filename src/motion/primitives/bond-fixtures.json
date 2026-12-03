@@ -231,6 +231,37 @@
       "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
       "gaps": [0, 2, 5, 10, 14, 16.5, 16.896, 17.5, 20, 22, 23.9],
       "maxAngleDegrees": 1.0
+    },
+    "degenerateEdgeContact": {
+      "id": "PATH-DEGEN-01",
+      "description": "Docked 24x272 left edge + 44px orb with rInMax=0 preserves true edge+orb union without filling bounding box",
+      "source": { "x": 0, "y": 24, "width": 24, "height": 272 },
+      "target": { "x": 24, "y": 138, "width": 44, "height": 44 },
+      "axis": "x",
+      "gap": 0,
+      "gBreak": 24.2,
+      "sourceRadius": 0,
+      "targetRadius": 22,
+      "dpr": 2,
+      "config": { "D": 35.2, "s": 0.48, "rInMax": 0, "rOutMax": 14.3 },
+      "expectedBounds": { "x": 0, "y": 24, "width": 68, "height": 272 },
+      "maxArea": 8400,
+      "insideProbes": [
+        { "x": 12, "y": 48 },
+        { "x": 12, "y": 160 },
+        { "x": 12, "y": 272 },
+        { "x": 36, "y": 160 },
+        { "x": 58, "y": 160 }
+      ],
+      "outsideProbes": [
+        { "x": 46, "y": 48 },
+        { "x": 30, "y": 100 },
+        { "x": 60, "y": 120 },
+        { "x": 30, "y": 220 },
+        { "x": 46, "y": 272 },
+        { "x": 66, "y": 140 },
+        { "x": 66, "y": 180 }
+      ]
     }
   }
 }

@@ -491,6 +491,46 @@ private enum BondPathBuilder {
         let c2: UVPoint
     }
 
+    enum EnvelopePiece {
+        case line(id: Int, uStart: Double, uEnd: Double, v: Double)
+        case arc(id: Int, uStart: Double, uEnd: Double, cx: Double, cy: Double, r: Double, sign: Double)
+
+        var id: Int {
+            switch self {
+            case .line(let id, _, _, _), .arc(let id, _, _, _, _, _, _): return id
+            }
+        }
+
+        var uStart: Double {
+            switch self {
+            case .line(_, let uStart, _, _), .arc(_, let uStart, _, _, _, _, _): return uStart
+            }
+        }
+
+        var uEnd: Double {
+            switch self {
+            case .line(_, _, let uEnd, _), .arc(_, _, let uEnd, _, _, _, _): return uEnd
+            }
+        }
+
+        func eval(at u: Double) -> Double {
+            switch self {
+            case .line(_, _, _, let v):
+                return v
+            case .arc(_, _, _, let cx, let cy, let r, let sign):
+                let dx = BondMath.clamp(u - cx, -r, r)
+                let dy = sqrt(max(0, r * r - dx * dx))
+                return cy + sign * dy
+            }
+        }
+    }
+
+    struct EnvelopeRun {
+        var u0: Double
+        var u1: Double
+        let piece: EnvelopePiece
+    }
+
     struct Transform {
         let axis: BondAxis
         let dir: Int
@@ -787,6 +827,295 @@ private enum BondPathBuilder {
         path.closeSubpath()
     }
 
+    static func makeEnvelopePieces(
+        rect: CanonicalRect,
+        rLeft: Double,
+        rRight: Double,
+        isTop: Bool,
+        idOffset: Int
+    ) -> [EnvelopePiece] {
+        let sign = isTop ? -1.0 : 1.0
+        var pieces: [EnvelopePiece] = []
+        if rLeft > 1e-4 {
+            pieces.append(.arc(
+                id: idOffset,
+                uStart: rect.u0,
+                uEnd: rect.u0 + rLeft,
+                cx: rect.u0 + rLeft,
+                cy: isTop ? rect.v0 + rLeft : rect.v1 - rLeft,
+                r: rLeft,
+                sign: sign
+            ))
+        }
+        if rect.u1 - rRight > rect.u0 + rLeft + 1e-6 {
+            pieces.append(.line(
+                id: idOffset + 1,
+                uStart: rect.u0 + rLeft,
+                uEnd: rect.u1 - rRight,
+                v: isTop ? rect.v0 : rect.v1
+            ))
+        }
+        if rRight > 1e-4 {
+            pieces.append(.arc(
+                id: idOffset + 2,
+                uStart: rect.u1 - rRight,
+                uEnd: rect.u1,
+                cx: rect.u1 - rRight,
+                cy: isTop ? rect.v0 + rRight : rect.v1 - rRight,
+                r: rRight,
+                sign: sign
+            ))
+        }
+        return pieces
+    }
+
+    static func findEnvelopePiece(in pieces: [EnvelopePiece], at u: Double) -> EnvelopePiece? {
+        pieces.first { u >= $0.uStart - 1e-7 && u <= $0.uEnd + 1e-7 }
+    }
+
+    static func evalEnvelope(in pieces: [EnvelopePiece], at u: Double) -> Double? {
+        findEnvelopePiece(in: pieces, at: u)?.eval(at: u)
+    }
+
+    static func intersectEnvelopePieces(_ a: EnvelopePiece, _ b: EnvelopePiece) -> [Double] {
+        let lo = max(a.uStart, b.uStart)
+        let hi = min(a.uEnd, b.uEnd)
+        guard hi > lo + 1e-7 else { return [] }
+
+        switch (a, b) {
+        case (.line, .line):
+            return []
+        case (.line(_, _, _, let v), .arc(_, _, _, let cx, let cy, let r, let sign)),
+             (.arc(_, _, _, let cx, let cy, let r, let sign), .line(_, _, _, let v)):
+            let dy = v - cy
+            let disc = r * r - dy * dy
+            guard sign * dy >= -1e-7, disc >= 0 else { return [] }
+            let du = sqrt(max(0, disc))
+            return [cx - du, cx + du].filter { $0 > lo + 1e-7 && $0 < hi - 1e-7 }
+        case (.arc(_, _, _, let cx1, let cy1, let r1, let s1),
+              .arc(_, _, _, let cx2, let cy2, let r2, let s2)):
+            let dx = cx2 - cx1
+            let dy = cy2 - cy1
+            let d2 = dx * dx + dy * dy
+            let d = sqrt(d2)
+            guard d > 1e-7, d <= r1 + r2 + 1e-7, d >= abs(r1 - r2) - 1e-7 else { return [] }
+            let aDist = (r1 * r1 - r2 * r2 + d2) / (2 * d)
+            let h2 = r1 * r1 - aDist * aDist
+            guard h2 >= -1e-7 else { return [] }
+            let h = sqrt(max(0, h2))
+            let mx = cx1 + (aDist * dx) / d
+            let my = cy1 + (aDist * dy) / d
+            var hits: [Double] = []
+            for sign in [1.0, -1.0] {
+                let px = mx + (sign * h * -dy) / d
+                let py = my + (sign * h * dx) / d
+                if px > lo + 1e-7, px < hi - 1e-7,
+                   s1 * (py - cy1) >= -1e-5, s2 * (py - cy2) >= -1e-5 {
+                    hits.append(px)
+                }
+            }
+            return hits
+        }
+    }
+
+    static func buildEnvelopeRuns(
+        piecesA: [EnvelopePiece],
+        piecesB: [EnvelopePiece],
+        bridge: EnvelopePiece?,
+        isTop: Bool
+    ) -> [EnvelopeRun] {
+        var rawUs: [Double] = []
+        for p in piecesA { rawUs.append(p.uStart); rawUs.append(p.uEnd) }
+        for p in piecesB { rawUs.append(p.uStart); rawUs.append(p.uEnd) }
+        if let bridge { rawUs.append(bridge.uStart); rawUs.append(bridge.uEnd) }
+        for pa in piecesA {
+            for pb in piecesB {
+                rawUs.append(contentsOf: intersectEnvelopePieces(pa, pb))
+            }
+        }
+        rawUs.sort()
+        var us: [Double] = []
+        for u in rawUs {
+            if let last = us.last, u - last <= 1e-6 { continue }
+            us.append(u)
+        }
+
+        var runs: [EnvelopeRun] = []
+        guard us.count >= 2 else { return runs }
+        for i in 0..<(us.count - 1) {
+            let u0 = us[i]
+            let u1 = us[i + 1]
+            guard u1 - u0 > 1e-6 else { continue }
+            let uMid = (u0 + u1) / 2
+            var candidates: [EnvelopePiece] = []
+            if let pa = findEnvelopePiece(in: piecesA, at: uMid) { candidates.append(pa) }
+            if let pb = findEnvelopePiece(in: piecesB, at: uMid) { candidates.append(pb) }
+            if let bridge, uMid >= bridge.uStart - 1e-7, uMid <= bridge.uEnd + 1e-7 {
+                candidates.append(bridge)
+            }
+            guard var winner = candidates.first else { continue }
+            var bestV = winner.eval(at: uMid)
+            for candidate in candidates.dropFirst() {
+                let v = candidate.eval(at: uMid)
+                if isTop ? (v < bestV - 1e-7) : (v > bestV + 1e-7) {
+                    winner = candidate
+                    bestV = v
+                }
+            }
+
+            if var prev = runs.last, abs(prev.u1 - u0) <= 1e-5 {
+                let sameLine: Bool
+                if case .line(_, _, _, let v1) = prev.piece, case .line(_, _, _, let v2) = winner {
+                    sameLine = abs(v1 - v2) <= 1e-6
+                } else {
+                    sameLine = false
+                }
+                if prev.piece.id == winner.id || sameLine {
+                    prev.u1 = u1
+                    runs[runs.count - 1] = prev
+                    continue
+                }
+            }
+            runs.append(EnvelopeRun(u0: u0, u1: u1, piece: winner))
+        }
+        return runs
+    }
+
+    /// Exact union outline of two canonical rounded rectangles when the neck solver degenerates.
+    /// Never fills empty area outside `shape(A) ∪ shape(B)`: emits one closed merged subpath when
+    /// the shapes touch or overlap across a valid vertical span, or two separate rounded-rect
+    /// subpaths when geometrically disjoint.
+    static func canonicalUnionPath(
+        A: CanonicalRect,
+        rAFar: Double,
+        rAFace: Double,
+        B: CanonicalRect,
+        rBFace: Double,
+        rBFar: Double,
+        xform: Transform
+    ) -> Path {
+        func twoSeparate() -> Path {
+            var path = Path()
+            addCanonicalRoundedRect(to: &path, rect: A, rLeft: rAFar, rRight: rAFace, xform: xform)
+            addCanonicalRoundedRect(to: &path, rect: B, rLeft: rBFace, rRight: rBFar, xform: xform)
+            return path
+        }
+
+        let topA = makeEnvelopePieces(rect: A, rLeft: rAFar, rRight: rAFace, isTop: true, idOffset: 0)
+        let botA = makeEnvelopePieces(rect: A, rLeft: rAFar, rRight: rAFace, isTop: false, idOffset: 10)
+        let topB = makeEnvelopePieces(rect: B, rLeft: rBFace, rRight: rBFar, isTop: true, idOffset: 20)
+        let botB = makeEnvelopePieces(rect: B, rLeft: rBFace, rRight: rBFar, isTop: false, idOffset: 30)
+
+        var topBridge: EnvelopePiece?
+        var botBridge: EnvelopePiece?
+
+        let uOverlap0 = max(A.u0, B.u0)
+        let uOverlap1 = min(A.u1, B.u1)
+
+        if uOverlap0 > uOverlap1 {
+            guard uOverlap0 - uOverlap1 <= 1e-3 else { return twoSeparate() }
+            let aFirst = A.u1 <= B.u0
+            let uLeft = aFirst ? A.u1 : B.u1
+            let uRight = aFirst ? B.u0 : A.u0
+            guard
+                let tL = evalEnvelope(in: aFirst ? topA : topB, at: uLeft),
+                let bL = evalEnvelope(in: aFirst ? botA : botB, at: uLeft),
+                let tR = evalEnvelope(in: aFirst ? topB : topA, at: uRight),
+                let bR = evalEnvelope(in: aFirst ? botB : botA, at: uRight)
+            else { return twoSeparate() }
+            let vTop = max(tL, tR)
+            let vBot = min(bL, bR)
+            guard vBot - vTop > 1e-3 else { return twoSeparate() }
+            topBridge = .line(id: 40, uStart: uLeft, uEnd: uRight, v: vTop)
+            botBridge = .line(id: 41, uStart: uLeft, uEnd: uRight, v: vBot)
+        } else {
+            func verticalOverlapSpan(at u: Double) -> Double {
+                guard
+                    let tA = evalEnvelope(in: topA, at: u),
+                    let bA = evalEnvelope(in: botA, at: u),
+                    let tB = evalEnvelope(in: topB, at: u),
+                    let bB = evalEnvelope(in: botB, at: u)
+                else { return -1 }
+                return min(bA, bB) - max(tA, tB)
+            }
+            let spanStart = verticalOverlapSpan(at: uOverlap0)
+            let spanEnd = verticalOverlapSpan(at: uOverlap1)
+            let spanMid = verticalOverlapSpan(at: (uOverlap0 + uOverlap1) / 2)
+            guard spanStart >= -1e-3, spanEnd >= -1e-3, spanMid > 1e-3 else {
+                return twoSeparate()
+            }
+        }
+
+        let topRuns = buildEnvelopeRuns(piecesA: topA, piecesB: topB, bridge: topBridge, isTop: true)
+        let botRuns = buildEnvelopeRuns(piecesA: botA, piecesB: botB, bridge: botBridge, isTop: false)
+        guard let firstTop = topRuns.first, !botRuns.isEmpty else { return twoSeparate() }
+
+        func pt(_ u: Double, _ v: Double) -> CGPoint { xform.fromCanonical(u, v) }
+
+        let startU = firstTop.u0
+        let startV = firstTop.piece.eval(at: startU)
+        var curU = startU
+        var curV = startV
+        var path = Path()
+        path.move(to: pt(curU, curV))
+
+        func emitLine(to u: Double, _ v: Double) {
+            if hypot(u - curU, v - curV) > 1e-4 {
+                path.addLine(to: pt(u, v))
+                curU = u
+                curV = v
+            }
+        }
+
+        for run in topRuns {
+            let p0v = run.piece.eval(at: run.u0)
+            let p1v = run.piece.eval(at: run.u1)
+            emitLine(to: run.u0, p0v)
+            switch run.piece {
+            case .line:
+                emitLine(to: run.u1, p1v)
+            case .arc(_, _, _, let cx, let cy, let r, _):
+                if hypot(run.u1 - curU, p1v - curV) > 1e-4 {
+                    addSmallClockwiseArc(
+                        to: &path,
+                        center: pt(cx, cy),
+                        radius: CGFloat(r),
+                        from: pt(curU, curV),
+                        to: pt(run.u1, p1v)
+                    )
+                    curU = run.u1
+                    curV = p1v
+                }
+            }
+        }
+
+        for run in botRuns.reversed() {
+            let p0v = run.piece.eval(at: run.u1)
+            let p1v = run.piece.eval(at: run.u0)
+            emitLine(to: run.u1, p0v)
+            switch run.piece {
+            case .line:
+                emitLine(to: run.u0, p1v)
+            case .arc(_, _, _, let cx, let cy, let r, _):
+                if hypot(run.u0 - curU, p1v - curV) > 1e-4 {
+                    addSmallClockwiseArc(
+                        to: &path,
+                        center: pt(cx, cy),
+                        radius: CGFloat(r),
+                        from: pt(curU, curV),
+                        to: pt(run.u0, p1v)
+                    )
+                    curU = run.u0
+                    curV = p1v
+                }
+            }
+        }
+
+        emitLine(to: startU, startV)
+        path.closeSubpath()
+        return path
+    }
+
     static func unbondedPath(
         source: CGRect,
         target: CGRect,
@@ -862,9 +1191,14 @@ private enum BondPathBuilder {
                 vMax: vMax, cv: cv, wHalf: wHalf, p: p, rIn: rIn, overlap: overlap
             )
         else {
-            let union = source.union(target)
-            let r = CGFloat(min(max(rAFar, rBFar), Double(min(union.width, union.height)) / 2))
-            return (Path(roundedRect: union, cornerRadius: r, style: .circular), nil)
+            // When the neck degenerates (zero gap with zero facing radii, or overlapping/nested rects),
+            // emit the exact union silhouette of source and target instead of their bounding box.
+            let unionPath = canonicalUnionPath(
+                A: A, rAFar: rAFar, rAFace: rAFace,
+                B: B, rBFace: rBFace, rBFar: rBFar,
+                xform: xform
+            )
+            return (unionPath, nil)
         }
 
         func pt(_ u: Double, _ v: Double) -> CGPoint { xform.fromCanonical(u, v) }
