@@ -1,5 +1,5 @@
 import { creativeCoverRecipeForGeneration } from "../reveal/creativeCoverRecipes";
-import { getJourney, getPrivateMediaRead, JourneyApiError, readCoverRevealDisplay } from "./journeyApi";
+import { getJourney, getSinglePrivateMediaRead, JourneyApiError, readCoverRevealDisplay } from "./journeyApi";
 import { journeyCover, journeySoundtrack } from "./journeyModel";
 import { buildKeepsakeRenderManifest, type KeepsakeAspect, type KeepsakeDurationPreset } from "./journeyKeepsake";
 import { buildKeepsakePrivateRenderPlan, type AuthorizedKeepsakeJourneyContext } from "./keepsakePrivateRender";
@@ -240,7 +240,7 @@ async function renderAuthorizedJourneyFilm(
   const mediaCache = new Map<string, Promise<Blob>>();
   const readMediaBytes = async (asset: JourneyMediaAsset): Promise<Blob> => {
     if (assets.get(asset.id) !== asset) throw new Error("journey_film_source_changed");
-    const read = await getPrivateMediaRead(asset.id, scopedFetch);
+    const read = await getSinglePrivateMediaRead(asset.id, scopedFetch);
     if (!(Date.parse(read.expiresAt) > Date.now())) throw new Error("journey_film_source_unreadable");
     const bytes = await readUrl(read.url, FILM_MAX_ASSET_BYTES);
     if (bytes.size !== asset.bytes || (asset.contentHashVerified === true && asset.contentHash !== await blobHash(bytes))) throw new Error("journey_film_source_changed");

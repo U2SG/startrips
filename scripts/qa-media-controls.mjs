@@ -883,7 +883,11 @@ async function createQaPage(path, mediaUrl, {
       }),
     });
   });
-  await page.goto(`${origin}${path}`, { waitUntil: "domcontentloaded" });
+  const pageUrl = new URL(path, origin);
+  // The held-read and synthetic video-clock fixtures control one asset
+  // independently. Other cases use the normal batched transport.
+  if (blockedReadAssetId || videoTimeline) pageUrl.searchParams.set("qaMediaReads", "single");
+  await page.goto(pageUrl.href, { waitUntil: "domcontentloaded" });
   return { page, consoleErrors, pageErrors, releaseBlockedRead, readRequests };
 }
 

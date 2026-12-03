@@ -108,6 +108,16 @@ async function openPage({ path, viewport, mobile = false }) {
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await stubApi(page, { session: null });
   const reads = [];
+  const batches = [];
+  await page.route("**/api/uploads/assets/read-urls", (route) => {
+    const { assetIds } = route.request().postDataJSON();
+    batches.push(assetIds);
+    reads.push(...assetIds);
+    const entries = assetIds.filter((id) => ASSET_URLS[id]).map((id) => [id, {
+      url: `${origin}${ASSET_URLS[id]}`, expiresAt: "2099-01-01T00:00:00.000Z",
+    }]);
+    return route.fulfill({ json: { reads: Object.fromEntries(entries) } });
+  });
   await page.route("**/api/uploads/assets/*/read-url", (route) => {
     const id = /\/assets\/([^/]+)\/read-url/.exec(new URL(route.request().url()).pathname)?.[1] ?? "";
     reads.push(id);
@@ -121,7 +131,7 @@ async function openPage({ path, viewport, mobile = false }) {
   });
   await page.goto(`${origin}${path}`, { waitUntil: "domcontentloaded" });
   const pointer = mobile ? await touchDriver(page) : mouseDriver(page);
-  return { page, pointer, consoleErrors, pageErrors, reads };
+  return { page, pointer, consoleErrors, pageErrors, reads, batches };
 }
 
 /** The product's own published state of the Story stage and its note owners. */
@@ -399,6 +409,9 @@ await runLane("story-note-beats", async () => {
       await waitForCurrent(page, S1);
       await waitForStableStage(page);
       progress.s1 = await storyState(page);
+      progress.initialMediaReadBatches = session.batches.map((ids) => [...ids]);
+      assert.ok(session.batches.some((ids) => ids.includes(S1) && ids.includes(A1)),
+        "the initial Story photo and its warm neighbor share one request");
       await pressOnStage(page, "ArrowRight");
       await waitForCurrent(page, A1);
       progress.a1 = await storyState(page);

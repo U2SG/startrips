@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createEmailVerificationToken } from "better-auth/api";
 import { count, eq, inArray } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "../app";
 import { serverConfig } from "../config";
 import { atlases, journeys, mediaAssets, mediaUploads } from "../db/app-schema";
@@ -27,6 +27,9 @@ import {
 import { finalizeUpload as finalizeVerifiedUpload } from "../services/multipart-uploads";
 import { MAX_MOVE_UNDO_ORDER, type MediaMoveUndo } from "../media/upload-protocol";
 import { resolveJourneySaveRecovery } from "../../src/journey/journeySaveRecovery";
+import { MAX_PRIVATE_MEDIA_READ_BATCH } from "../../src/journey/mediaReadContract";
+import { createS3CompatibleStorage } from "../storage/s3-compatible-storage";
+import * as storageRegistry from "../storage/storage-registry";
 import type { Journey, JourneyInput } from "../../src/journey/types";
 
 const atlasIds: string[] = [];
@@ -1383,6 +1386,80 @@ describe("media and atlas HTTP endpoints", () => {
       await db.delete(mediaAssets).where(eq(mediaAssets.id, foreign.id));
     }
   }, 30_000);
+
+  it("batch-signs only assets the single read route would authorize", async () => {
+    const deleting = await createJourneyForAtlas(identity.atlasId, identity.userId, {
+      ...baseJourney, title: "Deleting media batch fixture",
+    });
+    if (!deleting) throw new Error("Journey fixture was not created");
+    await markJourneyForDeletionForAtlas(deleting.id, identity.atlasId);
+
+    const assets = await db.insert(mediaAssets).values(
+      [sharedJourneyId, sharedJourneyId, journeyB, deleting.id].map((journeyId) => ({
+        journeyId,
+        storageDriver: "s3",
+        storageKey: `media-batch/${randomUUID()}.jpg`,
+        fileName: "fixture.jpg",
+        mimeType: "image/jpeg",
+        bytes: 128,
+        uploadedByUserId: identity.userId,
+      })),
+    ).returning({ id: mediaAssets.id });
+    const [first, second, foreign, removed] = assets.map(({ id }) => id);
+    const missing = randomUUID();
+    const batch = (assetIds: string[], cookie?: string) => app.request(
+      `${TEST_ORIGIN}/api/uploads/assets/read-urls`,
+      { method: "POST", headers: authHeaders(cookie), body: JSON.stringify({ assetIds }) },
+    );
+
+    try {
+      expect((await batch([first])).status).toBe(401);
+      const tooMany = await batch(Array.from({ length: MAX_PRIVATE_MEDIA_READ_BATCH + 1 }, () => first), identity.cookie);
+      expect(tooMany.status).toBe(400);
+      expect(await tooMany.json()).toEqual({ error: "INVALID_MEDIA_READ_REQUEST" });
+
+      const unavailable = await batch([foreign, missing, removed, "malformed"], identity.cookie);
+      expect(unavailable.status).toBe(200);
+      expect(await unavailable.json()).toEqual({ reads: {} });
+      const disabled = await batch([first], identity.cookie);
+      expect(disabled.status).toBe(503);
+      expect(await disabled.json()).toMatchObject({ error: "STORAGE_UNAVAILABLE" });
+
+      const storage = createS3CompatibleStorage({
+        backendId: "s3", bucket: "media-fixtures", region: "us-east-1",
+        accessKeyId: "test-access-key", secretAccessKey: "test-secret",
+      });
+      const sign = vi.spyOn(storage, "createPrivateReadUrl");
+      const registry = vi.spyOn(storageRegistry, "getMultipartStorage").mockReturnValue(storage);
+      try {
+        const response = await batch([first.toUpperCase(), second, first, foreign, missing, removed], identity.cookie);
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ reads: {
+          [first]: { url: expect.stringContaining("X-Amz-Signature="), expiresAt: expect.any(String) },
+          [second]: { url: expect.stringContaining("X-Amz-Signature="), expiresAt: expect.any(String) },
+        } });
+        expect(sign).toHaveBeenCalledTimes(2);
+
+        for (const id of [foreign, missing, removed]) {
+          const single = await app.request(`${TEST_ORIGIN}/api/uploads/assets/${id}/read-url`, {
+            headers: authHeaders(identity.cookie),
+          });
+          expect(single.status).toBe(404);
+          expect(await single.json()).toEqual({ error: "MEDIA_NOT_FOUND" });
+        }
+        const single = await app.request(`${TEST_ORIGIN}/api/uploads/assets/${first}/read-url`, {
+          headers: authHeaders(identity.cookie),
+        });
+        expect(single.status).toBe(200);
+        expect(await single.json()).toEqual({ url: expect.stringContaining("X-Amz-Signature="), expiresAt: expect.any(String) });
+        expect(sign).toHaveBeenCalledTimes(3);
+      } finally {
+        registry.mockRestore();
+      }
+    } finally {
+      await db.delete(mediaAssets).where(inArray(mediaAssets.id, [first, second, foreign, removed]));
+    }
+  });
 
   it("degrades truthfully when media storage is disabled", async () => {
     const start = await app.request(`${TEST_ORIGIN}/api/uploads/start`, {

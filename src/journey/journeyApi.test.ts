@@ -6,6 +6,7 @@ import {
   deleteJourney,
   deleteMedia,
   everydayFragmentClient,
+  getPrivateMediaRead,
   listHomeBasePeriods,
   listJourneys,
   moveJourneyMedia,
@@ -20,6 +21,8 @@ import {
   searchLocations,
   updateJourney,
 } from "./journeyApi";
+
+import { MAX_PRIVATE_MEDIA_READ_BATCH } from "./mediaReadContract";
 
 const input = {
   title: "A",
@@ -541,5 +544,73 @@ describe("journeyApi", () => {
       "/api/locations/search?q=Central%20Park",
       expect.objectContaining({ credentials: "include" }),
     );
+  });
+});
+
+describe("private media read batching", () => {
+  const read = { url: "https://media.example/asset", expiresAt: "2026-12-03T12:15:00.000Z" };
+
+  it("coalesces eight same-tick Journey reads, preserving previews and duplicate callers", async () => {
+    const assetIds = Array.from({ length: 8 }, (_, index) => `asset-${index}`);
+    const preview = { ...read, url: "https://media.example/preview", mimeType: "image/jpeg", width: 320, height: 240 };
+    const results = assetIds.map((id, index) => ({ ...read, url: `${read.url}/${id}`, ...(index === 0 ? { preview } : {}) }));
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({ reads: Object.fromEntries(assetIds.map((id, index) => [id, results[index]])) }),
+    );
+    const reads = assetIds.map((id) => getPrivateMediaRead(id, fetcher));
+    reads.push(getPrivateMediaRead(assetIds[0], fetcher));
+
+    expect(fetcher).not.toHaveBeenCalled();
+    await expect(Promise.all(reads)).resolves.toEqual([...results, results[0]]);
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith("/api/uploads/assets/read-urls", {
+      credentials: "include",
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ assetIds }),
+    });
+  });
+
+  it("preserves missing-asset errors and performs a fresh read on renewal", async () => {
+    const renewed = { ...read, url: "https://media.example/renewed" };
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ reads: { owned: read } }))
+      .mockResolvedValueOnce(Response.json(renewed));
+    const owned = getPrivateMediaRead("owned", fetcher);
+    const missing = getPrivateMediaRead("missing", fetcher);
+    await Promise.all([
+      expect(owned).resolves.toEqual(read),
+      expect(missing).rejects.toMatchObject({ status: 404, code: "MEDIA_NOT_FOUND" }),
+    ]);
+    await expect(getPrivateMediaRead("owned", fetcher)).resolves.toEqual(renewed);
+    expect(fetcher).toHaveBeenLastCalledWith("/api/uploads/assets/owned/read-url", {
+      credentials: "include", headers: undefined,
+    });
+  });
+
+  it("splits oversized queues and isolates transports and batch failures", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const { assetIds } = JSON.parse(String(init?.body)) as { assetIds: string[] };
+      if (assetIds[0] === "asset-0") {
+        return Response.json({ error: "STORAGE_UNAVAILABLE" }, { status: 503 });
+      }
+      return Response.json({ reads: Object.fromEntries(assetIds.map((id) => [id, read])) });
+    });
+    const other = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(read));
+    const reads = Array.from({ length: MAX_PRIVATE_MEDIA_READ_BATCH + 2 }, (_, index) =>
+      getPrivateMediaRead(`asset-${index}`, fetcher));
+    const independent = getPrivateMediaRead("asset-0", other);
+    const results = await Promise.allSettled(reads);
+
+    expect(fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).assetIds.length))
+      .toEqual([MAX_PRIVATE_MEDIA_READ_BATCH, 2]);
+    expect(results.slice(0, MAX_PRIVATE_MEDIA_READ_BATCH)).toEqual(
+      Array.from({ length: MAX_PRIVATE_MEDIA_READ_BATCH }, () => ({
+        status: "rejected",
+        reason: expect.objectContaining({ status: 503, code: "STORAGE_UNAVAILABLE" }),
+      })),
+    );
+    expect(results.slice(-2)).toEqual([{ status: "fulfilled", value: read }, { status: "fulfilled", value: read }]);
+    await expect(independent).resolves.toEqual(read);
+    expect(other).toHaveBeenCalledTimes(1);
   });
 });

@@ -84,7 +84,7 @@ export function playbackReadIsReusable(
     && mediaReadIsFresh(read.issuedAt, read.expiresAt, now);
 }
 
-const STORY_MEDIA_READ_REFRESH_MARGIN_MS = 60_000;
+export const STORY_MEDIA_READ_REFRESH_MARGIN_MS = 60_000;
 
 /**
  * A cached signed read is replaced once it is past half its own lifetime, and

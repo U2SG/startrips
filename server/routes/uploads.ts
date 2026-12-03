@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { MAX_PRIVATE_MEDIA_READ_BATCH, type PrivateMediaReadBatch } from "../../src/journey/mediaReadContract";
 import { requireAtlasAccess } from "../authorization/atlas-access";
 import { serverConfig } from "../config";
 import type { PreviewCeilings } from "../media/preview-derivation";
@@ -14,6 +15,7 @@ import { toOwnerMediaAsset } from "../repositories/journey-repository";
 import { deleteMediaAssetForAtlas } from "../services/delete-media";
 import {
   findAssetForAtlas,
+  findAssetsForAtlas,
   moveJourneyMediaForAtlas,
   reorderJourneyMediaForAtlas,
   signPrivateMediaRead,
@@ -131,6 +133,27 @@ uploadRoutes.get("/assets/:id/read-url", async (context) => {
     asset,
     serverConfig.mediaReadUrlExpiresInSeconds,
   ));
+});
+
+// Any canonical PostgreSQL UUID is accepted, including UUIDs created by imports.
+const ASSET_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+uploadRoutes.post("/assets/read-urls", async (context) => {
+  const { atlas } = await requireAtlasAccess(context.req.raw, "read");
+  const body = await readJsonObject(() => context.req.json());
+  const assetIds = body?.assetIds;
+  if (!Array.isArray(assetIds) || assetIds.length === 0
+    || assetIds.length > MAX_PRIVATE_MEDIA_READ_BATCH
+    || !assetIds.every((id): id is string => typeof id === "string")) {
+    return context.json({ error: "INVALID_MEDIA_READ_REQUEST" }, 400);
+  }
+  const ids = [...new Set(assetIds.filter((id) => ASSET_UUID.test(id)).map((id) => id.toLowerCase()))];
+  const assets = await findAssetsForAtlas(ids, atlas.id);
+  const entries = await Promise.all(assets.map(async (asset) => [
+    asset.id,
+    await signPrivateMediaRead(asset, serverConfig.mediaReadUrlExpiresInSeconds),
+  ] as const));
+  return context.json<PrivateMediaReadBatch>({ reads: Object.fromEntries(entries) });
 });
 
 uploadRoutes.delete("/assets/:id", async (context) => {

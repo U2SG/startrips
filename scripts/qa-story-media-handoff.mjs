@@ -327,7 +327,13 @@ async function createStoryPage({
       return route.continue();
     });
   }
-  await page.goto(`${origin}${path}`, { waitUntil: "domcontentloaded" });
+  const pageUrl = new URL(path, origin);
+  // Exercise the component's independent-read races without artificially
+  // blocking every asset that shares the delayed signature's batch.
+  if (Object.keys(readDelays).length || Object.keys(readHolds).length) {
+    pageUrl.searchParams.set("qaMediaReads", "single");
+  }
+  await page.goto(pageUrl.href, { waitUntil: "domcontentloaded" });
   await page.locator(".journey-story").waitFor({ state: "visible", timeout: 15_000 });
   return { page, consoleErrors, pageErrors, mediaDelays,
     renewal: renewPausedVideo ? {
@@ -2154,7 +2160,9 @@ async function openManyMediaStory(session, { gates = [], byteGates = [], photos 
     entry.servedAt = Date.now();
     return route.fulfill({ response });
   });
-  await page.goto(`${origin}/?qaState=journey-story&qaMode=many-media`, { waitUntil: "domcontentloaded" });
+  const pageUrl = new URL("/?qaState=journey-story&qaMode=many-media", origin);
+  if (gates.length) pageUrl.searchParams.set("qaMediaReads", "single");
+  await page.goto(pageUrl.href, { waitUntil: "domcontentloaded" });
   await page.locator(".journey-story").waitFor({ state: "visible", timeout: 15_000 });
   return {
     reads, bytes,
