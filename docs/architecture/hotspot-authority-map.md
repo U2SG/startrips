@@ -89,9 +89,9 @@ Full Playback and prefetch read tempo values directly from `NARRATIVE_TIMING_PRO
 
 ## Production and development entry boundaries
 
-`app.css` contains shared reset, scene and accessibility styles. Legacy shell rules live in `styles/legacy-shell.css` and load only with the explicit legacy preview family. Product fixtures must not load `App.tsx` or the legacy styles. Development fixture selection finishes before the single React root mounts; the existing Earth Experience provider remains the provider owner.
+`app.css` contains shared reset, scene and accessibility styles. Development fixture selection finishes before the single React root mounts. Unrecognized fixture states fall back to the standard app. The existing Earth Experience provider remains the provider owner.
 
-The production Vite boundary check rejects legacy modules/styles in emitted chunks. The entry-boundary browser suite checks both product isolation and a functioning explicit legacy entry. `src/architecture/moduleBoundaries.test.ts` checks literal runtime import cycles, HTTP dependency direction and pure-owner imports in CI. These checks complement the existing behavior tests; they do not prove asynchronous authority by themselves.
+The production Vite boundary check rejects development preview modules in emitted chunks. The entry-boundary browser suite checks that the recovery, composer and login fixtures render through the product preview entry. `src/architecture/moduleBoundaries.test.ts` checks literal runtime import cycles, HTTP dependency direction and pure-owner imports in CI.
 
 ## Guardrails for later phases
 

@@ -2,8 +2,24 @@ import { useMemo, useState } from "react";
 import { useCompactMobileLayout } from "../journey/mobileLayout";
 import type { JourneyRoute } from "../journey/types";
 import { ParticleEarthScene } from "../scene/ParticleEarthScene";
-import { archiveRecords } from "../data/archiveRecords";
 import { globeQaRoutes } from "./qaRoutes";
+
+// Coordinates for the archive signal layer exercised by attention-hierarchy QA.
+const archivePointFixture = [
+  { point: { lat: -47.15, lon: -70.66 } },
+  { point: { lat: 26.82, lon: 30.8 } },
+  { point: { lat: 37.98, lon: 23.73 } },
+  { point: { lat: 34.34, lon: 108.94 } },
+  { point: { lat: 28.61, lon: 77.21 } },
+  { point: { lat: 35.36, lon: 138.73 } },
+  { point: { lat: 49.08, lon: 1.53 } },
+  { point: { lat: 40.71, lon: -74.01 } },
+  { point: { lat: 40.73, lon: -73.94 } },
+  { point: { lat: 35.68, lon: 139.65 } },
+  { point: { lat: 34.76, lon: 113.65 } },
+  { point: { lat: 34.34, lon: 108.94 } },
+  { point: { lat: 28.23, lon: 112.94 } },
+];
 
 const labelArbitrationQaRoute: JourneyRoute = {
   id: "qa-route-label-arbitration",
@@ -131,7 +147,7 @@ export function JourneyRoutesQaPreview() {
     <main className="living-atlas">
       <div className="living-atlas__globe">
         <ParticleEarthScene
-          archivePoints={archiveRecords}
+          archivePoints={archivePointFixture}
           mode="focusPoint"
           quality={qaQuality}
           journeyRoutes={previewRoutes}

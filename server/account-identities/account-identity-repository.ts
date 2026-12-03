@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import {
   accountIdentityActions,
@@ -20,6 +20,7 @@ import {
   type AccountIdentityOwnership,
 } from "./identity-policy";
 import type { ProviderIdentityProof } from "./provider-proof";
+import { newSecret, secretHash } from "./identity-secrets";
 
 export const IDENTITY_REVERIFY_TTL_MS = 5 * 60 * 1000;
 export const IDENTITY_LINK_INTENT_TTL_MS = 10 * 60 * 1000;
@@ -53,14 +54,6 @@ export class AccountIdentityError extends Error {
 }
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-function secretHash(secret: string): string {
-  return createHash("sha256").update(secret, "utf8").digest("hex");
-}
-
-function newSecret(): string {
-  return randomBytes(32).toString("base64url");
-}
 
 function actionExpired(expiresAt: Date, now: Date): boolean {
   return expiresAt.getTime() <= now.getTime();

@@ -14,9 +14,7 @@ import {
  * breakpoint that could drift.
  *
  * The allowlist is exactly the product surfaces #194 names, plus the two
- * stylesheets migrated as same-class siblings. Nothing outside it is asserted
- * on, so the legacy `?qaState=` art-archive experience (`src/App.tsx`,
- * `src/styles/personal-gallery.css`) keeps its own breakpoints.
+ * stylesheets migrated as same-class siblings.
  */
 const GLOBE_SCENE_SOURCES = [
   "src/scene/ParticleEarthScene.tsx",
@@ -35,8 +33,7 @@ const ATTRIBUTE_DRIVEN_STYLESHEETS = {
     scope: '.globe-time-scrubber:where([data-mobile-v2="on"])',
     surface: ".globe-time-scrubber",
   },
-  // `src/app.css` also holds the legacy `?qaState=` experience, which keeps its
-  // own 720px block; only the globe overlay selectors are constrained here.
+  // Only the globe overlay selectors in the shared stylesheet are constrained here.
   "src/app.css": {
     publisher: "src/scene/ParticleEarthScene.tsx",
     scope: ':where(.particle-earth-scene[data-mobile-v2="on"])',

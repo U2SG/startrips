@@ -18,7 +18,7 @@ const PRODUCT_QA_STATES = new Set([
 export async function resolveQaExperience(
   params: URLSearchParams,
   sharedQa: boolean,
-): Promise<QaPreview> {
+): Promise<QaPreview | null> {
   const qaState = params.get("qaState") ?? "";
   if (sharedQa || PRODUCT_QA_STATES.has(qaState)) {
     return import("./ProductQaPreview");
@@ -35,7 +35,5 @@ export async function resolveQaExperience(
     const { MediaMotionLab } = await import("./MediaMotionLab");
     return { QaExperience: MediaMotionLab };
   }
-  // Keep legacy state ids and the existing unknown-state/live fallback. The
-  // legacy QA command uses qaState=legacy-live to request the interactive App.
-  return import("./LegacyQaPreview");
+  return null;
 }

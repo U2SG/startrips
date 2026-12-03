@@ -39,3 +39,18 @@ export async function readJsonObject(
   }
   return parsed as Record<string, unknown>;
 }
+
+export function coordinateValue(value: unknown, minimum: number, maximum: number) {
+  if (
+    (typeof value !== "number" && typeof value !== "string")
+    || (typeof value === "string" && !value.trim())
+  ) {
+    return null;
+  }
+  const coordinate = Number(value);
+  return Number.isFinite(coordinate)
+    && coordinate >= minimum
+    && coordinate <= maximum
+    ? coordinate
+    : null;
+}

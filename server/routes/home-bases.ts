@@ -21,7 +21,7 @@ import {
   type HomeBaseDismissal,
 } from "../../src/journey/homeBaseInference";
 import type { HomeBaseSuggestionConfirmationProof } from "../../src/journey/homeBaseSuggestion";
-import { readJsonObject } from "./json-body";
+import { coordinateValue, readJsonObject } from "./json-body";
 
 /**
  * #231: the owner/member-authorized Home Base surface.
@@ -47,21 +47,6 @@ type HomeBaseInput = {
   source?: unknown;
   suggestionProof?: unknown;
 };
-
-function coordinateValue(value: unknown, minimum: number, maximum: number) {
-  if (
-    (typeof value !== "number" && typeof value !== "string")
-    || (typeof value === "string" && !value.trim())
-  ) {
-    return null;
-  }
-  const coordinate = Number(value);
-  return Number.isFinite(coordinate)
-    && coordinate >= minimum
-    && coordinate <= maximum
-    ? coordinate
-    : null;
-}
 
 type HomeBaseSuggestionProofBody = {
   evidenceDigest?: unknown;
