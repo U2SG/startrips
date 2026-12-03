@@ -25,8 +25,18 @@ struct StartripsApp: App {
     @StateObject private var session = AtlasSession()
     var body: some Scene {
         WindowGroup {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-organic-motion-lab") {
+                OrganicMotionLabView()
+                    .preferredColorScheme(.dark)
+            } else {
+                AtlasRootView(router: router, session: session)
+                    .preferredColorScheme(.dark)
+            }
+            #else
             AtlasRootView(router: router, session: session)
                 .preferredColorScheme(.dark)
+            #endif
         }
     }
 }

@@ -35,5 +35,9 @@ export async function resolveQaExperience(
     const { MediaMotionLab } = await import("./MediaMotionLab");
     return { QaExperience: MediaMotionLab };
   }
+  if (qaState === "organic-motion-lab") {
+    const { OrganicMotionLab } = await import("./OrganicMotionLab");
+    return { QaExperience: OrganicMotionLab };
+  }
   return null;
 }

@@ -1,0 +1,267 @@
+{
+  "tolerances": {
+    "radius": 1e-6,
+    "progress": 1e-6,
+    "overlap": 1e-9
+  },
+  "dockRadii": {
+    "pointCases": [
+      {
+        "id": "DOCK-01",
+        "description": "At d=0, inner fillet is at maximum and outer corner is zero",
+        "d": 0,
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+        "expected": { "rIn": 16.5, "rOut": 0 }
+      },
+      {
+        "id": "DOCK-02",
+        "description": "At transition split t=s, both inner and outer radii are zero",
+        "d": 16.896,
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+        "expected": { "rIn": 0, "rOut": 0 }
+      },
+      {
+        "id": "DOCK-03-at-D",
+        "description": "At d=D, inner fillet is zero and outer corner reaches maximum",
+        "d": 35.2,
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+        "expected": { "rIn": 0, "rOut": 14.3 }
+      },
+      {
+        "id": "DOCK-03-beyond-D",
+        "description": "For d>D, output clamps to R_in=0 and R_out=max",
+        "d": 80,
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+        "expected": { "rIn": 0, "rOut": 14.3 }
+      },
+      {
+        "id": "DOCK-04",
+        "description": "Negative distance clamps to d=0",
+        "d": -12,
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+        "expected": { "rIn": 16.5, "rOut": 0 }
+      },
+      {
+        "id": "DOCK-01-mid-in",
+        "description": "Halfway through inner phase (t=s/2=0.24), smoothstep is 0.5",
+        "d": 8.448,
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+        "expected": { "rIn": 8.25, "rOut": 0 }
+      },
+      {
+        "id": "DOCK-03-mid-out",
+        "description": "Halfway through outer phase (t=(s+1)/2=0.74), smoothstep is 0.5",
+        "d": 26.048,
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+        "expected": { "rIn": 0, "rOut": 7.15 }
+      }
+    ],
+    "sweepCases": [
+      {
+        "id": "DOCK-05",
+        "description": "0.5px sweep from -2 to D+2 is monotonic in both radii and satisfies R_in * R_out = 0",
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+        "start": -2,
+        "end": 37.2,
+        "step": 0.5
+      }
+    ],
+    "invalidConfigs": [
+      {
+        "id": "DOCK-06-D-zero",
+        "d": 5,
+        "config": { "D": 0, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 }
+      },
+      {
+        "id": "DOCK-06-D-neg",
+        "d": 5,
+        "config": { "D": -10, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 }
+      },
+      {
+        "id": "DOCK-06-s-zero",
+        "d": 5,
+        "config": { "D": 35.2, "s": 0, "rInMax": 16.5, "rOutMax": 14.3 }
+      },
+      {
+        "id": "DOCK-06-s-neg",
+        "d": 5,
+        "config": { "D": 35.2, "s": -0.2, "rInMax": 16.5, "rOutMax": 14.3 }
+      },
+      {
+        "id": "DOCK-06-s-one",
+        "d": 5,
+        "config": { "D": 35.2, "s": 1, "rInMax": 16.5, "rOutMax": 14.3 }
+      },
+      {
+        "id": "DOCK-06-s-gt-one",
+        "d": 5,
+        "config": { "D": 35.2, "s": 1.2, "rInMax": 16.5, "rOutMax": 14.3 }
+      },
+      {
+        "id": "DOCK-06-rIn-neg",
+        "d": 5,
+        "config": { "D": 35.2, "s": 0.48, "rInMax": -1, "rOutMax": 14.3 }
+      },
+      {
+        "id": "DOCK-06-rOut-neg",
+        "d": 5,
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": -1 }
+      }
+    ]
+  },
+  "stateSequences": [
+    {
+      "id": "FSM-01",
+      "description": "No bond before contact while approaching",
+      "config": { "gBond": 0, "gBreak": 24 },
+      "steps": [
+        { "action": "update", "gap": 30, "expectedState": "approach", "expectedProgress": 0 },
+        { "action": "update", "gap": 10, "expectedState": "approach", "expectedProgress": 0 },
+        { "action": "update", "gap": 0.5, "expectedState": "approach", "expectedProgress": 0 }
+      ]
+    },
+    {
+      "id": "FSM-02",
+      "description": "Bonds on contact at gap <= 0 with progress 0",
+      "config": { "gBond": 0, "gBreak": 24 },
+      "steps": [
+        { "action": "update", "gap": 4, "expectedState": "approach", "expectedProgress": 0 },
+        { "action": "update", "gap": 0, "expectedState": "bonded", "expectedProgress": 0 },
+        { "action": "update", "gap": -3, "expectedState": "bonded", "expectedProgress": 0 }
+      ]
+    },
+    {
+      "id": "FSM-03",
+      "description": "Stays bonded with hysteresis on 0 -> 12 -> 23.9 -> 5 -> 23.9 with gBreak=24",
+      "config": { "gBond": 0, "gBreak": 24 },
+      "steps": [
+        { "action": "update", "gap": 0, "expectedState": "bonded", "expectedProgress": 0 },
+        { "action": "update", "gap": 12, "expectedState": "bonded", "expectedProgress": 0.5 },
+        { "action": "update", "gap": 23.9, "expectedState": "bonded", "expectedProgress": 0.9958333333333333 },
+        { "action": "update", "gap": 5, "expectedState": "bonded", "expectedProgress": 0.20833333333333334 },
+        { "action": "update", "gap": 23.9, "expectedState": "bonded", "expectedProgress": 0.9958333333333333 }
+      ]
+    },
+    {
+      "id": "FSM-04",
+      "description": "Breaks cleanly when gap reaches gBreak=24",
+      "config": { "gBond": 0, "gBreak": 24 },
+      "steps": [
+        { "action": "update", "gap": 0, "expectedState": "bonded", "expectedProgress": 0 },
+        { "action": "update", "gap": 12, "expectedState": "bonded", "expectedProgress": 0.5 },
+        { "action": "update", "gap": 24, "expectedState": "detached", "expectedProgress": 0 }
+      ]
+    },
+    {
+      "id": "FSM-05",
+      "description": "Does not reconnect at 10 or 0.5 after break until gap <= 0",
+      "config": { "gBond": 0, "gBreak": 24 },
+      "steps": [
+        { "action": "update", "gap": 0, "expectedState": "bonded", "expectedProgress": 0 },
+        { "action": "update", "gap": 24, "expectedState": "detached", "expectedProgress": 0 },
+        { "action": "update", "gap": 10, "expectedState": "detached", "expectedProgress": 0 },
+        { "action": "update", "gap": 0.5, "expectedState": "detached", "expectedProgress": 0 },
+        { "action": "update", "gap": 0, "expectedState": "bonded", "expectedProgress": 0 }
+      ]
+    },
+    {
+      "id": "FSM-06",
+      "description": "Cancel resets immediately to detached and requires fresh contact to re-bond",
+      "config": { "gBond": 0, "gBreak": 24 },
+      "steps": [
+        { "action": "update", "gap": 0, "expectedState": "bonded", "expectedProgress": 0 },
+        { "action": "update", "gap": 12, "expectedState": "bonded", "expectedProgress": 0.5 },
+        { "action": "cancel", "expectedState": "detached", "expectedProgress": 0 },
+        { "action": "update", "gap": 6, "expectedState": "detached", "expectedProgress": 0 },
+        { "action": "update", "gap": -1, "expectedState": "bonded", "expectedProgress": 0 }
+      ]
+    }
+  ],
+  "overlap": [
+    { "dpr": 1, "expectedOverlap": 2, "expectedDevicePixels": 2 },
+    { "dpr": 1.25, "expectedOverlap": 2.4, "expectedDevicePixels": 3 },
+    { "dpr": 1.5, "expectedOverlap": 2, "expectedDevicePixels": 3 },
+    { "dpr": 2, "expectedOverlap": 2, "expectedDevicePixels": 4 },
+    { "dpr": 3, "expectedOverlap": 2, "expectedDevicePixels": 6 }
+  ],
+  "pathCases": {
+    "rOutVariation": {
+      "id": "PATH-ROUT-01",
+      "description": "Past the dock split (gap=20 > s*D), rOutMax=0 vs rOutMax=28 produces distinct facing-corner geometry",
+      "source": { "x": 40, "y": 100, "width": 96, "height": 44 },
+      "target": { "x": 156, "y": 100, "width": 44, "height": 44 },
+      "axis": "x",
+      "gap": 20,
+      "gBreak": 24.2,
+      "sourceRadius": 22,
+      "targetRadius": 22,
+      "dpr": 2,
+      "D": 35.2,
+      "s": 0.48,
+      "rInMax": 16.5,
+      "rOutMaxLow": 0,
+      "rOutMaxHigh": 28,
+      "cornerProbe": { "x": 135.8, "y": 100.2 },
+      "minFacingArcRadius": 1.5
+    },
+    "splitContinuity": {
+      "id": "PATH-HANDOFF-01",
+      "description": "Sweeping gap across t=s (rIn -> 0 -> rOut) produces continuous neck endpoints and waist with no jump",
+      "source": { "x": 40, "y": 100, "width": 96, "height": 44 },
+      "targetContact": { "x": 136, "y": 100, "width": 44, "height": 44 },
+      "axis": "x",
+      "gBreak": 24.2,
+      "sourceRadius": 22,
+      "targetRadius": 22,
+      "dpr": 2,
+      "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+      "gaps": [16.5, 16.8, 16.896, 17.0, 17.3],
+      "maxStepDelta": 1.0
+    },
+    "tangentContinuity": {
+      "id": "PATH-G1-01",
+      "description": "Sweeping gap across [0, gBreak) on both sides of the dock split keeps angle < 1 deg at all four neck endpoints",
+      "source": { "x": 40, "y": 100, "width": 96, "height": 44 },
+      "targetContact": { "x": 136, "y": 100, "width": 44, "height": 44 },
+      "axis": "x",
+      "gBreak": 24.2,
+      "sourceRadius": 22,
+      "targetRadius": 22,
+      "dpr": 2,
+      "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+      "gaps": [0, 2, 5, 10, 14, 16.5, 16.896, 17.5, 20, 22, 23.9],
+      "maxAngleDegrees": 1.0
+    },
+    "degenerateEdgeContact": {
+      "id": "PATH-DEGEN-01",
+      "description": "Docked 24x272 left edge + 44px orb with rInMax=0 preserves true edge+orb union without filling bounding box",
+      "source": { "x": 0, "y": 24, "width": 24, "height": 272 },
+      "target": { "x": 24, "y": 138, "width": 44, "height": 44 },
+      "axis": "x",
+      "gap": 0,
+      "gBreak": 24.2,
+      "sourceRadius": 0,
+      "targetRadius": 22,
+      "dpr": 2,
+      "config": { "D": 35.2, "s": 0.48, "rInMax": 0, "rOutMax": 14.3 },
+      "expectedBounds": { "x": 0, "y": 24, "width": 68, "height": 272 },
+      "maxArea": 8400,
+      "insideProbes": [
+        { "x": 12, "y": 48 },
+        { "x": 12, "y": 160 },
+        { "x": 12, "y": 272 },
+        { "x": 36, "y": 160 },
+        { "x": 58, "y": 160 }
+      ],
+      "outsideProbes": [
+        { "x": 46, "y": 48 },
+        { "x": 30, "y": 100 },
+        { "x": 60, "y": 120 },
+        { "x": 30, "y": 220 },
+        { "x": 46, "y": 272 },
+        { "x": 66, "y": 140 },
+        { "x": 66, "y": 180 }
+      ]
+    }
+  }
+}
