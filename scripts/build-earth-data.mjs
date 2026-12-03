@@ -34,7 +34,7 @@ function encodeRings(rings) {
   return buffer;
 }
 
-async function buildEarthData(root) {
+export async function buildEarthData(root) {
   const base = PARTICLE_BASE_LAND_SOURCE;
   const refinement = PARTICLE_REFINEMENT_LAND_SOURCE;
   const readPublic = (path) => readFile(resolve(root, "public" + path));
