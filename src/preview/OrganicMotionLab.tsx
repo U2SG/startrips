@@ -187,7 +187,10 @@ export function OrganicMotionLab() {
     // Reduced motion honours principle #5: skip elastic stretch and jump to end state.
     const effectiveState: BondState = reduced && snap.state === "bonded" && gap > 0 ? "detached" : snap.state;
     const effectiveProgress = reduced ? 0 : snap.progress;
-    const dock = computeDockRadii(gap, cfg);
+    const dock = computeDockRadii(gap, {
+      ...cfg,
+      rCorner: layout.targetRadius,
+    });
     const overlap = computeContactOverlap(layout.dpr);
     const path = computeBondPath({
       source: layout.source,
@@ -381,7 +384,7 @@ export function OrganicMotionLab() {
     startLoop();
   };
 
-  const updateField = (key: keyof Pick<BondConfig, "D" | "s" | "rInMax" | "rOutMax" | "gBreak">, value: number) => {
+  const updateField = (key: keyof Pick<BondConfig, "D" | "s" | "rInMax" | "gBreak">, value: number) => {
     setConfig((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -508,6 +511,7 @@ export function OrganicMotionLab() {
               <dt>Gap</dt><dd ref={gapOutRef} data-lab-gap>0.0 px</dd>
               <dt>R_in</dt><dd ref={rInOutRef}>0.0 px</dd>
               <dt>R_out</dt><dd ref={rOutOutRef}>0.0 px</dd>
+              <dt>R_corner</dt><dd>{config.rCorner.toFixed(1)} px</dd>
               <dt>Overlap</dt><dd ref={overlapOutRef}>2.00 px</dd>
               <dt>Reduced motion</dt><dd>{reducedMotion ? "reduce" : "no-preference"}</dd>
             </dl>
@@ -557,21 +561,6 @@ export function OrganicMotionLab() {
                 step={0.5}
                 value={config.rInMax}
                 onChange={(event) => updateField("rInMax", Number(event.target.value))}
-              />
-            </label>
-
-            <label className="organic-motion-lab__slider">
-              <span className="organic-motion-lab__slider-row">
-                <span>R_out_max</span>
-                <output>{config.rOutMax.toFixed(1)} px</output>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={28}
-                step={0.5}
-                value={config.rOutMax}
-                onChange={(event) => updateField("rOutMax", Number(event.target.value))}
               />
             </label>
 
