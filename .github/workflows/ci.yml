@@ -597,8 +597,8 @@ jobs:
           path: |
             ${{ runner.temp }}/startrips-derived-data/Build
             ${{ runner.temp }}/startrips-source-packages
-          key: ios-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('mobile/ios/Startrips.xcodeproj/project.pbxproj', 'mobile/ios/**/*.xcscheme', 'mobile/ios/**/Package.swift', 'mobile/ios/**/Package.resolved', 'pnpm-lock.yaml') }}-${{ github.event.pull_request.head.sha || github.sha }}
-          restore-keys: ios-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('mobile/ios/Startrips.xcodeproj/project.pbxproj', 'mobile/ios/**/*.xcscheme', 'mobile/ios/**/Package.swift', 'mobile/ios/**/Package.resolved', 'pnpm-lock.yaml') }}-
+          key: ios-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('mobile/ios/Startrips.xcodeproj/project.pbxproj', 'mobile/ios/**/*.xcscheme', 'mobile/ios/**/*.xcworkspacedata', 'mobile/ios/*.xctestplan', 'mobile/ios/**/Package.swift', 'mobile/ios/**/Package.resolved', 'pnpm-lock.yaml') }}-${{ github.event.pull_request.head.sha || github.sha }}
+          restore-keys: ios-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('mobile/ios/Startrips.xcodeproj/project.pbxproj', 'mobile/ios/**/*.xcscheme', 'mobile/ios/**/*.xcworkspacedata', 'mobile/ios/*.xctestplan', 'mobile/ios/**/Package.swift', 'mobile/ios/**/Package.resolved', 'pnpm-lock.yaml') }}-
       - name: Build once and run scoped native tests
         shell: bash
         env:

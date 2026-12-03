@@ -156,7 +156,7 @@ command assertions remain in CI. No heavy local tests/builds were run.
 ## Build and verify the integrated app
 
 From the repository root on macOS, install the pinned pnpm dependencies with
-`pnpm install --frozen-lockfile`. Open `mobile/ios/Startrips.xcodeproj`,
+`pnpm install --frozen-lockfile`. Open `mobile/ios/Startrips.xcworkspace`,
 select the shared `Startrips` scheme and an iPhone, then Run. The build phase
 bundles the same Atlas scene used by the app. For owner upload recovery, deploy
 the server change in #769 before distributing the iPhone build. It adds the
