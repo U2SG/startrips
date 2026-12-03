@@ -747,11 +747,13 @@ async function waitForPlaceLabelsToSettle(page) {
   return previous;
 }
 
-async function openLabelArbitration(page, posture, stage, focus = LABEL_ARBITRATION_FOCUS) {
+async function openLabelArbitration(page, posture, stage, { probe = false } = {}) {
+  const focus = LABEL_ARBITRATION_FOCUS;
   const url = new URL(
     `/?qaState=journey-routes&qaLabelArbitration=1&qaQuality=high`
       + `&qaFocusLat=${focus.lat}&qaFocusLon=${focus.lon}`
-      + (posture.motion === "animate" ? "&qaMotion=animate" : ""),
+      + (posture.motion === "animate" ? "&qaMotion=animate" : "")
+      + (probe ? "&qaRenderBudget=1" : ""),
     baseUrl,
   ).toString();
   await page.goto(url, { waitUntil: "domcontentloaded" });
@@ -793,6 +795,7 @@ function measureLabelArbitration(page) {
       hidden: element.style.display === "none",
       anchor: { x: Number(element.dataset.anchorX), y: Number(element.dataset.anchorY) },
     }));
+    const boxOf = (element) => element?.getBoundingClientRect().toJSON() ?? null;
     const routeLabels = [...group.querySelectorAll(".particle-earth-route__label")]
       .filter((element) => element.style.display !== "none")
       .map((element) => {
@@ -805,6 +808,8 @@ function measureLabelArbitration(page) {
           label,
           identity: normalize(label),
           marker,
+          pillBox: boxOf(element.querySelector(".particle-earth-route__label-pill")),
+          textBox: boxOf(text),
           text: { x: Number(text?.getAttribute("x")), y: Number(text?.getAttribute("y")) },
         };
       });
@@ -813,6 +818,7 @@ function measureLabelArbitration(page) {
       .map((element) => ({
         name: element.textContent ?? "",
         identity: normalize(element.textContent ?? ""),
+        box: boxOf(element),
         lat: Number(element.dataset.cityLat),
         lon: Number(element.dataset.cityLon),
         anchor: { x: Number(element.dataset.anchorX), y: Number(element.dataset.anchorY) },
@@ -829,6 +835,12 @@ function measureLabelArbitration(page) {
       viewport: { width: host.clientWidth, height: host.clientHeight },
     };
   });
+}
+
+function boxesOverlap(one, two) {
+  return one && two
+    && one.left < two.right && one.right > two.left
+    && one.top < two.bottom && one.bottom > two.top;
 }
 
 /** The invariants that hold in every posture and every stage. */
@@ -864,6 +876,13 @@ function checkLabelArbitrationFrame(sample, where) {
   // A drawn label always belongs to a Route Point that is itself on screen, and
   // the typography offset never becomes the anchor.
   for (const label of sample.routeLabels) {
+    const { pillBox, textBox } = label;
+    check(
+      pillBox && textBox && textBox.width > 0
+        && pillBox.left < textBox.left && pillBox.right > textBox.right
+        && pillBox.top < textBox.top && pillBox.bottom > textBox.bottom,
+      `${where}: the pill does not enclose Route Point label "${label.label}"`,
+    );
     check(
       Boolean(label.marker) && !label.marker.hidden,
       `${where}: label "${label.label}" is drawn without a visible Route Point`,
@@ -889,6 +908,8 @@ function checkLabelArbitrationFrame(sample, where) {
   // The suppression is vicinity AND identity: no rendered Place Label may repeat
   // a rendered Route Point label in the same vicinity...
   for (const city of sample.cityLabels) {
+    const overlapping = sample.routeLabels.find((label) => boxesOverlap(label.pillBox, city.box));
+    check(!overlapping, `${where}: city "${city.name}" overlaps the pill for "${overlapping?.label}"`);
     const repeat = sample.routeLabels.find((label) => (
       label.marker
       && label.identity.length > 0
@@ -901,8 +922,8 @@ function checkLabelArbitrationFrame(sample, where) {
       `${where}: Place Label "${city.name}" repeats the Route Point label "${repeat?.label}" ${repeat ? Math.hypot(city.anchor.x - repeat.marker.anchor.x, city.anchor.y - repeat.marker.anchor.y).toFixed(1) : ""}px away`,
     );
   }
-  // ...and nothing else: the city dataset keeps rendering, and a Place Label
-  // that merely shares a name with a distant Route Point label survives.
+  // The city dataset keeps rendering, and name matches outside the vicinity
+  // never count as repetitions.
   check(
     sample.cityLabels.length > 0,
     `${where}: no Place Label is rendered at all, suppression is too wide`,
@@ -910,6 +931,32 @@ function checkLabelArbitrationFrame(sample, where) {
   check(
     sample.redundantCount <= 4,
     `${where}: ${sample.redundantCount} Place Labels were suppressed as repetitions, which is name-level deduplication rather than a vicinity collision`,
+  );
+}
+
+async function checkCityYieldsToRoutePill(page, posture) {
+  const probeName = "Pill collision probe";
+  await page.route(/\/earth\/(?:cities|generated\/city-capitals\.[0-9a-f]+)\.json$/, (route) => route.fulfill({
+    json: { cities: [
+      { n: probeName, la: 36.0522, lo: -114.7437, p: 1_000_000, r: 1 },
+      { n: "Uncrowded city", la: 34.0522, lo: -130, p: 1_000_000, r: 1 },
+    ] },
+  }));
+  await openLabelArbitration(page, posture, "browse", { probe: true });
+  const crowded = await measureLabelArbitration(page);
+  check(!crowded.error, crowded.error);
+  if (crowded.error) return;
+  check(!crowded.cityLabels.some((city) => city.name === probeName), "a differently named city drew through a Route Point pill");
+  check(crowded.cityLabels.some((city) => city.name === "Uncrowded city"), "the route hid an uncrowded city");
+
+  await page.locator("[data-qa-route-clear]").click();
+  await page.waitForFunction(() => document.querySelector(".particle-earth-scene")?.dataset.journeyRouteVisibleLabelCount === "0");
+  await waitForFocusToSettle(page);
+  const uncrowded = await measureLabelArbitration(page);
+  const restored = uncrowded.cityLabels?.find((city) => city.name === probeName);
+  check(
+    restored && crowded.routeLabels.some((label) => boxesOverlap(label.pillBox, restored.box)),
+    "the city must return at a position overlapping a previously visible pill when the route is cleared",
   );
 }
 
@@ -1480,6 +1527,7 @@ try {
         path: `artifacts/label-arbitration/${posture.key}.png`,
         fullPage: false,
       });
+      if (posture.key === "desktop") await checkCityYieldsToRoutePill(labelPage, posture);
     } finally {
       await labelContext.close();
     }
