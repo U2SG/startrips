@@ -6,6 +6,7 @@ import type { DailyJournal } from "../../src/journey/dailyJournal";
 import type { HotelSelection } from "../../src/journey/journalHotels";
 import { distanceKm, hasExplicitHotelStay, isHotelEligible, isLodgingCategory, similarHotelName } from "../../src/journey/journalHotels";
 import { LocationSearchUnavailableError, type LocationSearch, type LocationSearchResult } from "../location/location-search";
+import { hasValidRoutePointCoordinates, MAX_ROUTE_POINT_LABEL_LENGTH, MAX_ROUTE_POINT_REGION_CONTEXT_LENGTH } from "../routing/route-point-validation";
 import type { RoutePoint } from "../../src/journey/types";
 
 const text = (description: string): ToolSchema => ({ type: "string", minLength: 1, maxLength: 500, description });
@@ -21,7 +22,21 @@ const selectionSchema = toolObject({ matches: { type: "array", maxItems: 60, ite
 type Stay = { eventId: string; name: string; searchName: string };
 const norm = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 export const sameHotelName = (a: string, b: string) => norm(a) !== "" && norm(a) === norm(b);
-export const sameHotel = (a: Pick<HotelSelection, "label" | "latitude" | "longitude">, b: Pick<HotelSelection, "label" | "latitude" | "longitude">) => sameHotelName(a.label, b.label) && Math.abs(a.latitude - b.latitude) < 0.0001 && Math.abs(a.longitude - b.longitude) < 0.0001;
+function truncateRoutePointText(value: string, limit: number) {
+  // Avoid splitting a surrogate pair at the UTF-16 length boundary.
+  return value.trim().slice(0, limit).replace(/[\uD800-\uDBFF]$/u, "").trimEnd();
+}
+export function hotelRoutePointText(hotel: Pick<HotelSelection, "label" | "context">) {
+  return {
+    label: truncateRoutePointText(hotel.label, MAX_ROUTE_POINT_LABEL_LENGTH),
+    regionContext: truncateRoutePointText(hotel.context, MAX_ROUTE_POINT_REGION_CONTEXT_LENGTH) || null,
+  };
+}
+export function sameHotel(point: Pick<RoutePoint, "label" | "latitude" | "longitude">, hotel: Pick<HotelSelection, "label" | "latitude" | "longitude">) {
+  return Math.abs(point.latitude - hotel.latitude) < 0.0001 && Math.abs(point.longitude - hotel.longitude) < 0.0001
+    && (sameHotelName(point.label, hotel.label)
+      || sameHotelName(point.label, truncateRoutePointText(hotel.label, MAX_ROUTE_POINT_LABEL_LENGTH)));
+}
 /** A hotel this far from every existing Journey point is not this trip's hotel. */
 export const HOTEL_JOURNEY_RADIUS_KM = 300;
 const MAX_CANDIDATES = 3;
@@ -63,7 +78,7 @@ export async function proposeJournalHotels(journal: DailyJournal, points: Pick<R
           throw error;
         }
         const plausible = [...new Map(found.map(p => [p.id, p])).values()].filter(p => isLodgingCategory(p.category) && similar(p.label)
-          && p.label.length <= 200 && p.context.length <= 500 && Number.isFinite(p.latitude) && Math.abs(p.latitude) <= 90 && Number.isFinite(p.longitude) && Math.abs(p.longitude) <= 180);
+          && p.label.length <= 200 && p.context.length <= 500 && hasValidRoutePointCoordinates(p));
         searched.push({ event, name, query, label, plausible });
       }
       // Geography: within the radius of an existing Journey point, or, for a Journey

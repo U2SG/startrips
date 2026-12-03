@@ -25,25 +25,14 @@ import {
 } from "../db/app-schema";
 import { routeSegmentSourceKey } from "../../src/journey/journeyModel";
 import { markAutoRoutePriority, withAutoRouteStatus } from "../routing/auto-route-status";
+import { validateRoutePoints, type RoutePointValues } from "../routing/route-point-validation";
 
 export type JourneyValues = Pick<
   typeof journeys.$inferInsert,
   "title" | "startedOn" | "endedOn" | "note" | "lightColor" | "lightEffect"
 > & {
   revision?: number;
-  routePoints: Array<Pick<
-    typeof journeyRoutePoints.$inferInsert,
-    | "latitude"
-    | "longitude"
-    | "label"
-    | "isStop"
-    | "occurredAt"
-    | "note"
-    | "regionContext"
-    | "placeRole"
-    | "overviewVisibility"
-    | "stayAnchorRoutePointId"
-  > & { id?: string }>;
+  routePoints: RoutePointValues[];
 };
 
 export class JourneyRouteChangedError extends Error {
@@ -353,7 +342,10 @@ export async function updateJourneyForAtlas(
     const existingPoints = await transaction
       .select({
         id: journeyRoutePoints.id,
-        isStop: journeyRoutePoints.isStop,
+        note: journeyRoutePoints.note,
+        regionContext: journeyRoutePoints.regionContext,
+        placeRole: journeyRoutePoints.placeRole,
+        overviewVisibility: journeyRoutePoints.overviewVisibility,
         stayAnchorRoutePointId: journeyRoutePoints.stayAnchorRoutePointId,
       })
       .from(journeyRoutePoints)
@@ -376,51 +368,21 @@ export async function updateJourneyForAtlas(
       if (collidingPoints.length > 0) throw new JourneyRouteChangedError();
     }
 
-    // Older/partial clients legitimately omit the optional ownership field. In
-    // that case the repository preserves the stored exact Stop id, so validate
-    // the effective post-PATCH relation before deleting/demoting/reordering any
-    // target. Otherwise an old client could leave a child pointing at a removed
-    // or non-Stop Route Point even though parseJourneyInput never saw the field.
-    const effectiveRoutePoints = values.routePoints.map((point) => ({
-      id: point.id ?? null,
-      isStop: point.isStop,
-      stayAnchorRoutePointId: point.stayAnchorRoutePointId !== undefined
-        ? point.stayAnchorRoutePointId
-        : point.id
-          ? existingPointById.get(point.id)?.stayAnchorRoutePointId ?? null
-          : null,
-    }));
-    const effectiveIndexById = new Map(effectiveRoutePoints.flatMap((point, index) =>
-      point.id ? [[point.id, index] as const] : []));
-    for (let index = 0; index < effectiveRoutePoints.length; index += 1) {
-      const point = effectiveRoutePoints[index];
-      const anchorId = point.stayAnchorRoutePointId;
-      if (!anchorId) continue;
-      if (point.isStop) throw new JourneyRouteChangedError();
-      const anchorIndex = effectiveIndexById.get(anchorId);
-      if (anchorIndex === undefined || !effectiveRoutePoints[anchorIndex]?.isStop) {
-        throw new JourneyRouteChangedError();
-      }
-      let previousStopId: string | null = null;
-      for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-        const candidate = effectiveRoutePoints[cursor];
-        if (candidate.isStop) {
-          previousStopId = candidate.id;
-          break;
-        }
-      }
-      let nextStopId: string | null = null;
-      for (let cursor = index + 1; cursor < effectiveRoutePoints.length; cursor += 1) {
-        const candidate = effectiveRoutePoints[cursor];
-        if (candidate.isStop) {
-          nextStopId = candidate.id;
-          break;
-        }
-      }
-      if (anchorId !== previousStopId && anchorId !== nextStopId) {
-        throw new JourneyRouteChangedError();
-      }
-    }
+    // Optional fields omitted by older clients keep their stored values.
+    // Validate those effective values before replacing any rows.
+    const effectiveRoutePoints = values.routePoints.map((point) => {
+      const existing = point.id ? existingPointById.get(point.id) : undefined;
+      return {
+        ...point,
+        note: point.note === undefined ? existing?.note : point.note,
+        regionContext: point.regionContext === undefined ? existing?.regionContext : point.regionContext,
+        placeRole: point.placeRole === undefined ? existing?.placeRole : point.placeRole,
+        overviewVisibility: point.overviewVisibility === undefined ? existing?.overviewVisibility : point.overviewVisibility,
+        stayAnchorRoutePointId: point.stayAnchorRoutePointId === undefined
+          ? existing?.stayAnchorRoutePointId : point.stayAnchorRoutePointId,
+      };
+    });
+    if (validateRoutePoints(effectiveRoutePoints)) throw new JourneyRouteChangedError();
 
     await transaction
       .update(journeyRoutePoints)
@@ -542,7 +504,6 @@ export async function pruneStaleRouteSegments(
 }
 
 export const ROUTE_POINT_BATCH_UNDO_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
-const ROUTE_POINT_BATCH_MAX_POINTS = 64;
 
 export type JourneyRoutePointBatchPoint = {
   candidateId: string;
@@ -683,8 +644,14 @@ export async function applyJourneyRoutePointBatchForAtlas(
     const routePoints = await transaction.select().from(journeyRoutePoints)
       .where(eq(journeyRoutePoints.journeyId, journeyId))
       .orderBy(asc(journeyRoutePoints.sortOrder));
-    if (routePoints.length + input.points.length > ROUTE_POINT_BATCH_MAX_POINTS) {
+    const routeError = validateRoutePoints([...routePoints, ...input.points], input.points.length === 0);
+    if (routeError === "count") {
       throw new JourneyRoutePointBatchError(400, "ROUTE_POINT_BATCH_TOO_LARGE", "Too many Route Points");
+    }
+    if (routeError && input.points.length > 0) {
+      throw new JourneyRoutePointBatchError(400, "INVALID_ROUTE_POINT_BATCH", routeError === "order"
+        ? "Route Point times must be in non-decreasing order"
+        : "The batch would leave an invalid Journey route");
     }
     const routePointIds = new Set(routePoints.map((point) => point.id));
     const candidateIds = new Set(input.points.map((point) => point.candidateId));

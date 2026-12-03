@@ -1,12 +1,13 @@
 import { linkJournalPlaces, type JournalPlaceClaim } from "../itinerary/journal-place-links";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { db } from "../db/client";
 import { atlases, journeys, journeyJournals, journeyRoutePoints, mediaAssets, mediaUploads } from "../db/app-schema";
 import { lockActiveAtlas, lockActiveJourney, pruneStaleRouteSegments } from "./journey-repository";
 import { EMPTY_JOURNAL, type DailyJournal, type JournalChapter } from "../../src/journey/dailyJournal";
-import { hotelSourceHash, sameHotel, type HotelPlan } from "../itinerary/journal-hotel-tools";
+import { hotelRoutePointText, hotelSourceHash, sameHotel, type HotelPlan } from "../itinerary/journal-hotel-tools";
+import { validateRoutePoints } from "../routing/route-point-validation";
 import { hasExplicitHotelStay, isHotelEligible, similarHotelName } from "../../src/journey/journalHotels";
 
 /** Confirmed, server-signed plan; one transaction for both route and journal. */
@@ -19,7 +20,8 @@ export async function applyJournalHotels(plan: HotelPlan, atlasId: string, journ
     const digest = createHash("sha256").update(JSON.stringify({ hotelPlan: plan })).digest("hex");
     if (journal?.lastWriteDigest === digest) return { revision: journal.revision, chapters: journal.chapters };
     if (!journal || journal.revision !== plan.journalRevision || journey.revision !== plan.journeyRevision) throw new JournalWriteError("JOURNAL_CHANGED", 409);
-    const points = await tx.select().from(journeyRoutePoints).where(eq(journeyRoutePoints.journeyId, journeyId));
+    const points = await tx.select().from(journeyRoutePoints).where(eq(journeyRoutePoints.journeyId, journeyId))
+      .orderBy(asc(journeyRoutePoints.sortOrder));
     const chapters = structuredClone(journal.chapters);
     const events = chapters.flatMap(c => c.events);
     // The hotel step is part of an import, not a member edit: keep untouched batches untouched.
@@ -40,9 +42,12 @@ export async function applyJournalHotels(plan: HotelPlan, atlasId: string, journ
       if (matches.length > 1 || (hotel.existingPointId && matches[0]?.id !== hotel.existingPointId)) throw new JournalWriteError("JOURNAL_CHANGED", 409);
       let point = matches[0];
       if (!point) {
-        if (points.length >= 200) throw new JournalWriteError("HOTEL_POINT_LIMIT", 400);
-        [point] = await tx.insert(journeyRoutePoints).values({ id: randomUUID(), journeyId, sortOrder: sortOrder++, label: hotel.label,
-          latitude: hotel.latitude, longitude: hotel.longitude, regionContext: hotel.context, placeRole: "accommodation", isStop: true, occurredAt: null }).returning();
+        const candidate = { id: randomUUID(), journeyId, sortOrder: sortOrder++, ...hotelRoutePointText(hotel),
+          latitude: hotel.latitude, longitude: hotel.longitude, placeRole: "accommodation", isStop: true, occurredAt: null };
+        const error = validateRoutePoints([...points, candidate]);
+        if (error === "count") throw new JournalWriteError("HOTEL_POINT_LIMIT", 400);
+        if (error) throw new JournalWriteError("INVALID_HOTEL_ROUTE", 400);
+        [point] = await tx.insert(journeyRoutePoints).values(candidate).returning();
         points.push(point); created = true;
         const batch = chapters.find(c => c.events.includes(event))?.importBatch;
         if (batch) batch.pointIds.push(point.id);
@@ -159,6 +164,12 @@ export async function undoJournalImport(journeyId: string, atlasId: string, batc
       ...(await tx.select({ id: journeyRoutePoints.stayAnchorRoutePointId }).from(journeyRoutePoints).where(inArray(journeyRoutePoints.stayAnchorRoutePointId, ids))).map((r) => r.id),
     ] : []);
     const removable = ids.filter((id) => !used.has(id));
+    if (removable.length) {
+      // A later route edit may have retained only imported points.
+      const [survivingPoint] = await tx.select({ id: journeyRoutePoints.id }).from(journeyRoutePoints)
+        .where(and(eq(journeyRoutePoints.journeyId, journeyId), notInArray(journeyRoutePoints.id, removable))).limit(1);
+      if (!survivingPoint) removable.shift();
+    }
     if (removable.length) {
       await tx.delete(journeyRoutePoints).where(and(eq(journeyRoutePoints.journeyId, journeyId), inArray(journeyRoutePoints.id, removable)));
       const [journey] = await tx.select({ revision: journeys.revision, routeSegments: journeys.routeSegments }).from(journeys).where(eq(journeys.id, journeyId));

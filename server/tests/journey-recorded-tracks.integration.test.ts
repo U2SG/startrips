@@ -648,7 +648,7 @@ describe("recorded-track isolation from route points and media", () => {
       title: "Recorded journey",
       revision: ownerJourneyRevision,
       routePoints: [
-        { ...baseJourney.routePoints[1] },
+        { ...baseJourney.routePoints[1], occurredAt: null },
         { ...baseJourney.routePoints[0] },
         {
           latitude: 22.2,
