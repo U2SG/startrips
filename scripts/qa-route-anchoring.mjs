@@ -601,6 +601,25 @@ async function measureRouteOptics(page, routeIdentifier) {
       anchorX: Number(node.getAttribute("data-anchor-x")),
       anchorY: Number(node.getAttribute("data-anchor-y")),
     }));
+    const labels = [...group.querySelectorAll(".particle-earth-route__label")]
+      .filter((node) => node.style.display !== "none");
+    const invalidPills = labels.filter((label) => {
+      const text = label.querySelector("text");
+      const pill = label.querySelector(".particle-earth-route__label-pill");
+      if (!text || !pill || pill.nextElementSibling !== text) return true;
+      const bounds = text.getBBox();
+      const box = pill.getBBox();
+      const padding = [
+        [bounds.x - box.x, 8],
+        [box.x + box.width - bounds.x - bounds.width, 8],
+        [bounds.y - box.y, 4],
+        [box.y + box.height - bounds.y - bounds.height, 4],
+      ];
+      return bounds.width === 0 || getComputedStyle(pill).fill === "none"
+        || getComputedStyle(text).stroke !== "none"
+        || Math.abs(2 * Number(pill.getAttribute("rx")) - box.height) > 0.2
+        || padding.some(([actual, expected]) => Math.abs(actual - expected) > 0.2);
+    }).map((label) => label.getAttribute("data-route-label"));
     const labelLeaders = [...group.querySelectorAll(".particle-earth-route__label .particle-earth-route__leader")]
       .filter((node) => node.closest(".particle-earth-route__label")?.style.display !== "none");
     const labelLeaderStyle = labelLeaders[0] ? getComputedStyle(labelLeaders[0]) : null;
@@ -642,6 +661,7 @@ async function measureRouteOptics(page, routeIdentifier) {
       labelLeaderOpacity: labelLeaderStyle ? Number.parseFloat(labelLeaderStyle.opacity) : Number.NaN,
       labelLeaderDashArray: labelLeaderStyle?.strokeDasharray ?? null,
       labelLeaderEdgeGaps,
+      invalidPills,
       points,
     };
   }, routeIdentifier);
@@ -816,6 +836,7 @@ try {
     if (playing.narrativeRouteIds.join(",") !== routeId || rewound.narrativeRouteIds.join(",") !== routeId) failures.push(`DPR ${sample.dpr}: overlapping temporal ranges created more than one narrative-current Journey`);
     if (!rewoundCurrent || rewoundCurrent.attentionRole !== "narrative-current") failures.push(`DPR ${sample.dpr}: rewind did not move narrative-current to the last visible point`);
     for (const [stateName, state] of [["browse-1x", browse1], ["browse-3x", browse3], ["playing", playing], ["rewound", rewound]]) {
+      if (state.invalidPills.length > 0) failures.push(`DPR ${sample.dpr} ${stateName}: missing or mis-sized Route Point pills: ${state.invalidPills.join(", ")}`);
       if (state.labelLeaderCount === 0) continue;
       if (!(state.labelLeaderWidth <= 0.75)) failures.push(`DPR ${sample.dpr} ${stateName}: label leader is too route-like at ${state.labelLeaderWidth}px`);
       if (!(state.labelLeaderOpacity <= 0.45)) failures.push(`DPR ${sample.dpr} ${stateName}: label leader opacity ${state.labelLeaderOpacity} is too close to route emphasis`);

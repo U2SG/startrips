@@ -370,7 +370,7 @@ button {
      Point while remaining optically distinct from the solid route core. */
   stroke-width: 0.7;
   stroke-dasharray: 1 2.4;
-  opacity: 0.42;
+  opacity: 0.3;
   vector-effect: non-scaling-stroke;
 }
 
@@ -407,11 +407,28 @@ button {
   pointer-events: none;
 }
 
+.particle-earth-route__label-pill {
+  fill: rgba(6, 12, 11, 0.82);
+  stroke: rgba(244, 206, 115, 0.35);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.particle-earth-route__label:is([data-attention-role="selected"], [data-attention-role="narrative-current"]) .particle-earth-route__label-pill {
+  stroke: #f4ce73;
+}
+
+.particle-earth-route__label:is([data-attention-role="selected"], [data-attention-role="narrative-current"]) text {
+  fill: #f4ce73;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .particle-earth-route__label-pill { fill: #060c0b; }
+}
+
 .particle-earth-route__label text {
-  fill: #dceae6;
-  stroke: rgba(2, 7, 6, 0.9);
-  stroke-width: 3;
-  paint-order: stroke fill;
+  fill: #f3e6c4;
   font-family: var(--archive-sans, Arial, sans-serif);
   font-size: 11px;
   font-weight: 500;
@@ -425,7 +442,6 @@ button {
    win over them still do. */
 
 :where(.particle-earth-scene[data-mobile-v2="on"]) .particle-earth-route__label text {
-  font-size: 10px;
   letter-spacing: 0.05em;
 }
 

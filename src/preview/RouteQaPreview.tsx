@@ -27,7 +27,7 @@ const labelArbitrationQaRoute: JourneyRoute = {
   points: [
     { id: "qa-label-1", lat: 34.0522, lon: -118.2437, isStop: true, label: "Los Angeles" },
     { id: "qa-label-2", lat: 34.0522, lon: -118.2437, isStop: true, label: "Los Angeles" },
-    { id: "qa-label-3", lat: 34.4208, lon: -117.3089, isStop: false, label: "Transit sample" },
+    { id: "qa-label-3", lat: 34.4208, lon: -117.3089, isStop: false, label: "穿越圣盖博山" },
     { id: "qa-label-4", lat: 34.8697, lon: -116.9797, isStop: true, label: "Sample Stop" },
     { id: "qa-label-5", lat: 35.3733, lon: -116.0553, isStop: true, label: "Los Angeles" },
     // Antipodal to the focus, i.e. always behind the globe's limb: a Route
