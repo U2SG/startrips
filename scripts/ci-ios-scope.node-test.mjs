@@ -10,10 +10,10 @@ import { classifySourceCi } from "./ci-ledger-fast-path.mjs";
 
 test("native design runs native only; docs allocate no macOS or browser runner", () => {
   for (const file of ["mobile/ios/Sources/App/AppRouter.swift", "mobile/ios/Scene/scene.css", "mobile/ios/Tests/AppTests.swift", "mobile/ios/Startrips.xcodeproj/project.pbxproj"]) {
-    assert.deepEqual(classifyPaths([file]), { mode: "ios", native: true, web: false, shards: [] });
+    assert.deepEqual(classifyPaths([file]), { mode: "ios", native: true, iosUi: true, web: false, shards: [] });
   }
   for (const file of ["docs/ios.md", "README.md", "mobile/ios/README.md"]) {
-    assert.deepEqual(classifyPaths([file]), { mode: "docs", native: false, web: false, shards: [] });
+    assert.deepEqual(classifyPaths([file]), { mode: "docs", native: false, iosUi: false, web: false, shards: [] });
   }
 });
 
@@ -26,6 +26,15 @@ test("routing edits and unknown/shared runtime paths cannot waive existing Web p
   }
   assert.deepEqual(classifyPaths(["src/journey/LivingAtlasApp.tsx"]).shards, WEB_SHARDS);
   for (const files of [null, []]) assert.deepEqual(classifyPaths(files).shards, WEB_SHARDS);
+});
+
+test("only native product changes or an unknown diff schedule XCUITest", () => {
+  const shared = classifyPaths(["src/journey/LivingAtlasApp.tsx", "mobile/ios/README.md"]);
+  assert.equal(shared.native, true);
+  assert.equal(shared.iosUi, false);
+  assert.equal(classifyPaths(["mobile/ios/UITests/AtlasUITests.swift", "package.json"]).iosUi, true);
+  assert.equal(classifyPaths(null).iosUi, true);
+  assert.equal(classifyPaths(null, { iosExists: false }).iosUi, false);
 });
 
 test("Web-only auth, previews and server tools do not allocate a native runner", () => {
@@ -43,7 +52,10 @@ test("narrow mapped mixed change runs affected actual matrix commands only", () 
   assert.equal(scope.mode, "mixed"); assert.equal(scope.native, true);
   const selected = browserMatrix(scope).include;
   assert.deepEqual(selected.map((row) => row.name), ["shell-composer"]);
-  assert.match(selected[0].commands, /entry-boundaries::pnpm qa:entry-boundaries/);
+  assert.deepEqual(selected[0].commands.split("\n").map((command) => command.split("::")[0]), [
+    "post-login", "mobile-contract", "story-presentation-navigation", "mobile-classic-views",
+    "composer-route-points", "composer-mobile-ia", "entry-boundaries", "final-acceptance",
+  ]);
   const ordinary = browserMatrix(classifyPaths(["src/journey/JourneyTimeline.tsx"]));
   assert.equal(ordinary.include.length, 8);
   assert.equal(ordinary.include.flatMap((row) => row.commands.split("\n")).length, 44);
@@ -123,12 +135,19 @@ test("workflow gates runner allocation, one simulator, required verify, normal p
   assert.match(job("ios-native"), /if: .*ledger_only_final != 'true'.*soc_client_only != 'true'.*outputs\.ios == 'true'/);
   assert.match(job("ios-native"), /runs-on: macos-15/);
   assert.doesNotMatch(job("ios-native"), /continue-on-error|playwright|browser-qa/);
-  assert.doesNotMatch(job("ios-native"), /DerivedData/, "Native CI must not restore machine-dependent Xcode DerivedData");
+  const native = job("ios-native");
+  assert.match(native, /IOS_RUN_UI_TESTS: \$\{\{ needs.quick-checks.outputs.ios_ui \}\}/);
+  assert.match(native, /path: \|\n *\$\{\{ runner.temp \}\}\/startrips-derived-data\/Build\n *\$\{\{ runner.temp \}\}\/startrips-source-packages\n/);
+  assert.match(native, /key: ios-build-v1-.*steps.xcode.outputs.version.*Package.resolved.*pnpm-lock/);
   assert.match(job("verify"), /- ios-native/);
   assert.match(job("verify"), /IOS_RESULT: \$\{\{ needs.ios-native.result \}\}/);
   assert.match(job("ledger"), /node scripts\/verify-main-sha.mjs/);
   const runner = fs.readFileSync(new URL("../mobile/ios/ci-test.sh", import.meta.url), "utf8");
-  assert.match(runner, /xcodebuild test/);
+  assert.equal(runner.match(/xcodebuild build-for-testing/g)?.length, 1);
+  assert.equal(runner.match(/xcodebuild test-without-building/g)?.length, 2);
+  assert.match(runner, /unit_targets=\(-only-testing:StartripsMediaTests -only-testing:StartripsTests\)/);
+  assert.match(runner, /find .*ExplicitPrecompiledModules.*rm -rf/);
   assert.match(runner, /-parallel-testing-enabled NO/);
+  assert.match(runner, /-parallel-testing-enabled YES -parallel-testing-worker-count 2/);
   assert.doesNotMatch(runner, /\|\| true|-skip-testing/);
 });

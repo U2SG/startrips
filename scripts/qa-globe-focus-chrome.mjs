@@ -42,8 +42,9 @@
 //     names; see `ZOOM_CONDITIONS` for exactly what the zoom pass emulates and
 //     what it does not.
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { CLASSIC_PREFERENCES, qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 const VIEWPORTS = [
   { name: "1280x720", width: 1280, height: 720 },
   { name: "1440x900", width: 1440, height: 900 },
@@ -121,11 +122,7 @@ function record(entry) {
 }
 
 async function stubAtlasApi(page) {
-  await page.route("**/api/journeys", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ journeys }),
-  }));
+  await stubApi(page, { journeys });
   // Keep the detail-map toggle deterministic against the app's own same-origin
   // style proxy: there is no API behind the Vite server in this lane, so an
   // unstubbed style would fail on network availability rather than on chrome.
@@ -167,24 +164,18 @@ async function openAtlas(viewport, { reducedMotion = "no-preference", homeBase =
   });
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: "null",
-  }));
+  await stubApi(page, { session: null });
   await stubAtlasApi(page);
   if (commandBar) {
     // A deployment that routes sentences: the header gains the command-bar
     // trigger, and the stubbed router answers `globe-focus`.
-    await page.route("**/api/intents/capabilities", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
+    await stubApi(page, {
+      capabilities: {
         share: { configured: true, mediaFilter: false },
         routeOrder: { configured: true },
         router: { configured: true, intents: ["share", "route-order", "navigate", "globe-focus"] },
-      }),
-    }));
+      },
+    });
     await page.route("**/api/intents/route", (route) => route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -192,16 +183,12 @@ async function openAtlas(viewport, { reducedMotion = "no-preference", homeBase =
     }));
   }
   if (homeBase) {
-    await page.route("**/api/home-bases/dismissal", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ dismissals: [] }),
-    }));
-    await page.route("**/api/home-bases", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ periods: [QA_HOME_BASE] }),
-    }));
+    await stubApi(page, {
+      homeBases: {
+        dismissals: [],
+        periods: [QA_HOME_BASE],
+      },
+    });
   }
   await page.goto(
     `${origin}/?qaState=living-atlas&qaMode=globe-chrome&qaLite=1${homeBase ? "&qaHomeBaseSuggestion=1" : ""}`,
@@ -271,22 +258,13 @@ async function openGatewayAtlas(viewport) {
   });
   // #332: the Earth experience hydration read every signed-in mount issues.
   // Unstubbed it falls through to no API and logs a 500 the console assertions catch.
-  await page.route("**/api/account-preferences/media-presentation", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify({ style: "classic" }),
-  }));
-  await page.route("**/api/account-preferences/earth-experience", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ earthExperience: "default", revision: 0, updatedAt: null }),
-  }));
-  await page.route("**/api/atlases/current", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({
+  await stubApi(page, {
+    preferences: CLASSIC_PREFERENCES,
+    atlas: {
       atlas: { id: "qa-atlas", title: "QA Atlas", dedication: "同行记忆" },
       role: "owner",
-    }),
-  }));
+    },
+  });
   await stubAtlasApi(page);
   await page.goto(
     `${origin}/?qaState=atlas-gateway&qaMode=globe-chrome&qaLite=1`,
@@ -854,7 +832,7 @@ const finishAnimations = (locator) => locator.evaluate((node) => Promise.race([
   new Promise((resolve) => setTimeout(resolve, 2_000)),
 ]));
 
-try {
+await runLane("globe-focus-chrome", async () => {
   // 1. The three acceptance viewports: chrome absence, empty top-right, the
   //    return control's own contract, and a click exit that preserves context.
   for (const viewport of VIEWPORTS) {
@@ -2160,15 +2138,6 @@ try {
       await session?.page.close();
     }
   }
-} catch (error) {
-  // The accumulated checks are this lane's only diagnostic record; a thrown
-  // step must not take them down with it (#439). Print first, then rethrow so
-  // the original failure and the non-zero exit are unchanged.
-  console.log(JSON.stringify(checks, null, 2));
-  throw error;
-} finally {
-  await browser.close();
-}
+}, { browser, checks });
 
-console.log(JSON.stringify(checks, null, 2));
 if (failed) process.exitCode = 1;

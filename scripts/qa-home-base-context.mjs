@@ -6,8 +6,9 @@
 import { mkdirSync } from "node:fs";
 import { launchQaBrowser } from "./qa-browser.mjs";
 import { waitForFragmentReadback } from "./qa-fragment-observation.mjs";
+import { CLASSIC_PREFERENCES, qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 const captureDir = "artifacts/home-base-context";
 mkdirSync(captureDir, { recursive: true });
 
@@ -176,29 +177,15 @@ async function installOwnerApi(page, journeyRows = journeys, homePeriods = [HIST
   });
   // #332: the Earth experience hydration read every signed-in mount issues.
   // Unstubbed it falls through to no API and logs a 500 the console assertions catch.
-  await page.route("**/api/account-preferences/media-presentation", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify({ style: "classic" }),
-  }));
-  await page.route("**/api/account-preferences/earth-experience", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ earthExperience: "default", revision: 0, updatedAt: null }),
-  }));
-  await page.route("**/api/atlases/current", (route) => route.fulfill({
-    status: 200, contentType: "application/json",
-    body: JSON.stringify({ atlas: { id: "qa-atlas", title: "QA Atlas", dedication: "同行记忆" }, role: "owner" }),
-  }));
-  await page.route("**/api/journeys", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify({ journeys: journeyRows }),
-  }));
-  await page.route("**/api/home-bases/dismissal", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify({ dismissals: [] }),
-  }));
-  await page.route("**/api/home-bases", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ periods: homePeriods }),
-  }));
+  await stubApi(page, {
+    preferences: CLASSIC_PREFERENCES,
+    atlas: { atlas: { id: "qa-atlas", title: "QA Atlas", dedication: "同行记忆" }, role: "owner" },
+    journeys: journeyRows,
+    homeBases: {
+      dismissals: [],
+      periods: homePeriods,
+    },
+  });
   return fragments;
 }
 
@@ -627,7 +614,7 @@ async function revealHomeCityLabel(page, marker) {
   });
 }
 
-try {
+await runLane("home-base-context", async () => {
   // Desktop pointer + keyboard activation and semantic non-ownership.
   const desktop = await openOwner({ width: 1280, height: 860 });
   const page = desktop.page;
@@ -1208,15 +1195,10 @@ try {
     && noHome.pageErrors.length === 0
     && noHomeMobile.pageErrors.length === 0
     && noHomeLandscape.pageErrors.length === 0);
-} catch (error) {
-  // The accumulated checks are this lane's only diagnostic record; a thrown
-  // step must not take them down with it (#439). Print first, then rethrow so
-  // the original failure and the non-zero exit are unchanged.
-  console.log(JSON.stringify({ checks }, null, 2));
-  throw error;
-} finally {
-  await browser.close();
-}
+}, {
+  browser,
+  checks,
+  evidence: () => ({ checks }),
+});
 
-console.log(JSON.stringify({ checks }, null, 2));
 if (failed) process.exit(1);

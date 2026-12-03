@@ -1,8 +1,9 @@
 // #339 / ST-118. Grade the real Atlas globe and Full Playback together in GitHub CI.
 import assert from "node:assert/strict";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 const journeyId = "qa-playback-camera-journey";
 const imageId = "qa-playback-camera-image";
 const videoId = "qa-playback-camera-video";
@@ -54,10 +55,10 @@ async function open({ mobile = false, reduced = false, holdImage = false, fixtur
     imageGate = new Promise((resolve) => { releaseImage = resolve; });
   }
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "null" }));
-  await page.route("**/api/journeys", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify({ journeys: [fixtureJourney] }),
-  }));
+  await stubApi(page, {
+    session: null,
+    journeys: [fixtureJourney],
+  });
   await page.route(mapStylePattern, (route) => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify(mapStyle),
   }));
@@ -605,7 +606,7 @@ async function waitForCenteredStop(page, step, point) {
   return handle.jsonValue();
 }
 
-try {
+await runLane("playback-manual-camera", async () => {
   // One real Atlas fixture crosses Story video, fullscreen, Full Playback,
   // and the Playback return. The selected Route Point and one visible video
   // must survive every ownership change.
@@ -1132,7 +1133,8 @@ try {
       reports.push({ mode: "particle-mobile-reduced", drag, free, media, image, returnTarget: target });
     } finally { releaseImage(); await page.close(); }
   }
-} finally {
-  await browser.close();
-}
-console.log(JSON.stringify({ lane: "qa-playback-manual-camera", reports }, null, 2));
+}, {
+  browser,
+  checks: reports,
+  evidence: () => ({ lane: "qa-playback-manual-camera", reports }),
+});

@@ -1,6 +1,7 @@
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { qaOrigin, runLane } from "./qa-harness/index.mjs";
 
-const baseUrl = process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const baseUrl = qaOrigin("QA_BASE_URL");
 const results = [];
 let failed = false;
 
@@ -75,7 +76,7 @@ const browser = await launchQaBrowser({
   args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
 });
 
-try {
+await runLane("recovery-surfaces", async () => {
   for (const kind of ["not-found", "empty", "error"]) {
     const run = await openRecovery(browser, kind);
     try {
@@ -196,15 +197,10 @@ try {
       await mobile.context.close();
     }
   }
-} catch (error) {
-  // The accumulated results are this lane's only diagnostic record; a thrown
-  // step must not take them down with it (#439). Print first, then rethrow so
-  // the original failure and the non-zero exit are unchanged.
-  console.log(JSON.stringify({ summary: "recovery-surfaces", failed, results }, null, 2));
-  throw error;
-} finally {
-  await browser.close();
-}
+}, {
+  browser,
+  checks: results,
+  evidence: () => ({ summary: "recovery-surfaces", failed, results }),
+});
 
-console.log(JSON.stringify({ summary: "recovery-surfaces", failed, results }, null, 2));
 if (failed) process.exitCode = 1;

@@ -8,8 +8,9 @@
 // state would still pass an in-page check and fail this one.
 import { mkdirSync } from "node:fs";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 const captureDir = "artifacts/home-base-suggestion";
 mkdirSync(captureDir, { recursive: true });
 
@@ -101,12 +102,10 @@ let storedDismissal = null;
 let dismissalWrites = 0;
 
 async function stubAtlasApi(page) {
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: "null",
-  }));
-  await page.route("**/api/journeys", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify({ journeys }),
-  }));
+  await stubApi(page, {
+    session: null,
+    journeys,
+  });
   // The dismissal routes come first: `**/api/home-bases` would otherwise also
   // match the dismissal path.
   await page.route("**/api/home-bases/dismissal", async (route) => {
@@ -131,9 +130,7 @@ async function stubAtlasApi(page) {
       body: JSON.stringify({ dismissals: storedDismissal ? [storedDismissal] : [] }),
     });
   });
-  await page.route("**/api/home-bases", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify({ periods: [] }),
-  }));
+  await stubApi(page, { homeBases: { periods: [] } });
 }
 
 async function openAtlas(viewport = { width: 1280, height: 860 }) {
@@ -156,7 +153,7 @@ async function openTimelineView(page) {
 
 const card = "[data-home-base-suggestion]";
 
-try {
+await runLane("home-base-suggestion", async () => {
   const run = await openAtlas();
   const { page } = run;
   await openTimelineView(page);
@@ -410,12 +407,6 @@ try {
 
   record("page errors", { pageErrors: run.pageErrors }, run.pageErrors.length === 0);
   await page.close();
-} finally {
-  await browser.close();
-  // #383: the recorded checks are this lane's diagnostic. Emit them from the
-  // finally so a step that throws still prints what had been observed — the
-  // exit-control actionability record is worth most on exactly that run.
-  console.log(JSON.stringify({ checks }, null, 2));
-}
+}, { browser, checks, evidence: () => ({ checks }) });
 
 if (failed) process.exit(1);

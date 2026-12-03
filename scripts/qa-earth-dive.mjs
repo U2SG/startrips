@@ -27,8 +27,9 @@
 import { launchQaBrowser } from "./qa-browser.mjs";
 import { matchesCameraHandback } from "./qa-camera-handback.mjs";
 import { acknowledgedDiveWheel, hasPublishedDiveReveal, nextDiveFixtureInput } from "./qa-earth-dive-input.mjs";
+import { qaOrigin, stubApi } from "./qa-harness/index.mjs";
 
-const baseUrl = process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const baseUrl = qaOrigin("QA_BASE_URL");
 // The anchor this lane measures is a Route Point of a Journey the fixture
 // mounts - the thing #252 says must not move - not an arbitrary coordinate.
 // The fixture publishes which one it focused, and the lane checks that the
@@ -738,11 +739,7 @@ async function openDivePage(context, {
     if (message.type() === "error") consoleErrors.push(message.text());
   });
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: "null",
-  }));
+  await stubApi(page, { session: null });
   // The app reads its map style through its own origin, so the lane stubs that
   // one request rather than reaching a real provider. Blocking it instead is
   // how the unloadable-detail case is produced.

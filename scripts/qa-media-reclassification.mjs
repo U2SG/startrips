@@ -1,7 +1,7 @@
 import { launchQaBrowser, revealStoryViewingOptions, storyViewerReturnLabel } from "./qa-browser.mjs";
+import { ONE_PIXEL_GIF as onePixelGif, qaOrigin, runLane } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
-const onePixelGif = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
+const origin = qaOrigin();
 const captureMotion = process.env.CI === "true" && process.env.QA_CAPTURE_MEDIA_MOTION === "1";
 const motionArtifactDir = "artifacts/media-motion";
 const motionPhotos = ["/artworks/hokusai-wave.jpg", "/artworks/monet-water-lilies.jpg", "/artworks/stieglitz-hand-of-man.jpg"];
@@ -172,7 +172,7 @@ async function verifyCommandBarAssignPhotos() {
   }
 }
 
-try {
+await runLane("media-reclassification", async () => {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
     deviceScaleFactor: 1, reducedMotion: "reduce",
@@ -552,15 +552,10 @@ try {
     }
   }
   await verifyCommandBarAssignPhotos();
-} catch (error) {
-  // The accumulated checks are this lane's only diagnostic record; a thrown
-  // step must not take them down with it (#439). Print first, then rethrow so
-  // the original failure and the non-zero exit are unchanged.
-  console.log(JSON.stringify(checks, null, 2));
-  throw error;
-} finally {
-  console.log("Reclassification checks completed before exit:", JSON.stringify(checks));
-  await browser.close();
-}
-console.log(JSON.stringify(checks, null, 2));
+}, {
+  browser,
+  checks,
+  beforeClose: () => console.log("Reclassification checks completed before exit:", JSON.stringify(checks)),
+});
+
 if (failed) process.exitCode = 1;

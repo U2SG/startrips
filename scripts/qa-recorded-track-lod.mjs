@@ -2,8 +2,9 @@
 // No qaState bypass, camera setter, extra clock, real track or private input.
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { qaOrigin } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const origin = qaOrigin("QA_BASE_URL");
 const artifactDir = "artifacts/recorded-track-lod";
 const journeyId = "qa-100k-recorded-journey";
 const operationKey = "qa-100k";

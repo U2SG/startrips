@@ -2,6 +2,7 @@ import { assertPhotoZoom } from "./qa-photo-zoom.mjs";
 import { launchQaBrowser, revealStoryChapters, revealStoryViewingOptions, storyViewerReturnLabel } from "./qa-browser.mjs";
 import { apertureSeamId, attributeApertureJumps, expectedApertureSeams, gradeApertureContinuity } from "./qa-aperture-continuity.mjs";
 import { storyPaintReady } from "./qa-story-paint-ready.mjs";
+import { ONE_PIXEL_GIF as onePixelGif, qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
 // A collapsed classic secondary entry returns to its visible More disclosure;
 // legacy layouts keep the original entry. Observe focus before any next click.
@@ -17,8 +18,7 @@ async function storyFullscreenFocusReturned(entry) {
   });
 }
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
-const onePixelGif = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
+const origin = qaOrigin();
 const captureMotion = process.env.CI === "true" && process.env.QA_CAPTURE_MEDIA_MOTION === "1";
 const motionArtifactDir = "artifacts/media-motion";
 const motionPhotos = ["/artworks/hokusai-wave.jpg", "/artworks/monet-water-lilies.jpg", "/artworks/stieglitz-hand-of-man.jpg"];
@@ -817,11 +817,7 @@ async function createQaPage(path, mediaUrl, {
       };
     });
   }
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: "null",
-  }));
+  await stubApi(page, { session: null });
   await page.route("**/api/media-evidence/*", (route) => {
     const assetId = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1) ?? "qa-media");
     return route.fulfill({
@@ -905,7 +901,7 @@ function record(name, scan, extra = {}) {
   if (pairs.length > 0 || scan.overflowX > 0 || extra.failed) failed = true;
 }
 
-try {
+await runLane("media-controls", async () => {
   // #264: both photo and video must paint a preview belonging to that exact
   // asset while its original is delayed, then replace it in the same physical
   // page without changing the frame contract.
@@ -4814,16 +4810,10 @@ try {
   } finally {
     await paused.page.close();
   }
-} catch (error) {
-  // The accumulated checks are this lane's only diagnostic record; a thrown
-  // step must not take them down with it (#439). Print first, then rethrow so
-  // the original failure and the non-zero exit are unchanged.
-  console.log(JSON.stringify(checks, null, 2));
-  throw error;
-} finally {
-  console.log("Media checks completed before exit:", JSON.stringify(checks));
-  await browser.close();
-}
+}, {
+  browser,
+  checks,
+  beforeClose: () => console.log("Media checks completed before exit:", JSON.stringify(checks)),
+});
 
-console.log(JSON.stringify(checks, null, 2));
 if (failed) process.exitCode = 1;

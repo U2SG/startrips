@@ -18,8 +18,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { VIEWPORTS as sharedViewports, qaOrigin, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const origin = qaOrigin("QA_ORIGIN", "QA_BASE_URL");
 const artifactDir = "artifacts/cover-reveal-opening";
 
 // Flat colours, so "which image is on screen" is one sampled pixel rather than
@@ -220,11 +221,7 @@ async function installAtlasApi(page, state) {
       body,
     });
   });
-  await page.route("**/api/journeys", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ journeys: [state.journey] }),
-  }));
+  await stubApi(page, { journeys: () => [state.journey] });
   // The owner edits the Journey, and the server answers with a cover whose
   // stored bytes have moved behind the SAME asset id. That is a new cover
   // revision, and everything downstream - the pin, the derivative and the
@@ -538,10 +535,7 @@ function classify(sample) {
   return "blend";
 }
 
-const VIEWPORTS = [
-  { name: "desktop", width: 1280, height: 800, compact: false },
-  { name: "portrait-phone", width: 390, height: 844, compact: true },
-];
+const VIEWPORTS = sharedViewports.slice(0, 2);
 
 const browser = await launchQaBrowser({
   headless: true,

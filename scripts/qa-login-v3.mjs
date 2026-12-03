@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 // Direct authenticated routes are loaded after a fresh Vite navigation in CI.
 // Keep a bounded readiness budget above the old 4s window so cold transforms do
 // not create false reds while a genuinely missing control still fails quickly.
@@ -25,11 +26,7 @@ page.on("console", (message) => {
   if (message.type() === "error") consoleErrors.push(message.text());
 });
 page.on("pageerror", (error) => pageErrors.push(error.message));
-await page.route("**/api/auth/get-session", (route) => route.fulfill({
-  status: 200,
-  contentType: "application/json",
-  body: "null",
-}));
+await stubApi(page, { session: null });
 
 function overlapPairs(items) {
   const pairs = [];
@@ -1690,7 +1687,7 @@ if (focusedCase) {
   process.exit(focusedResult?.failed ? 1 : 0);
 }
 
-try {
+await runLane("login-v3", async () => {
   await page.goto(`${origin}/?qaState=login-v3&qaPhase=ready&qaLite=1`, {
     waitUntil: "domcontentloaded",
     timeout: 8_000,
@@ -1889,15 +1886,6 @@ try {
     failed = true;
     results.push({ label: "runtime-errors", consoleErrors, pageErrors });
   }
-} catch (error) {
-  // The accumulated results are this lane's only diagnostic record; a thrown
-  // step must not take them down with it (#439). Print first, then rethrow so
-  // the original failure and the non-zero exit are unchanged.
-  console.log(JSON.stringify(results, null, 2));
-  throw error;
-} finally {
-  await browser.close();
-}
+}, { browser, checks: results });
 
-console.log(JSON.stringify(results, null, 2));
 process.exit(failed ? 1 : 0);

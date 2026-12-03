@@ -1,7 +1,8 @@
 import { revealStoryViewingOptions } from "./qa-browser.mjs";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { CLASSIC_PREFERENCES, ONE_PIXEL_GIF, fixtureJourney, qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 const storyCurrentMediaSelector = [
   '[data-story-media-pages] [data-media-page="current"][data-media-page-ready="true"] [data-shared-media-id]',
   '[data-story-media-pages] video[data-shared-media-id]',
@@ -23,20 +24,12 @@ const journeys = [
 
 function makeJourney(index, startedOn, title, lightColor, label) {
   const id = `qa-journey-${index}`;
-  return {
+  return fixtureJourney({
     id,
-    atlasId: "qa-atlas",
     title,
     startedOn,
-    endedOn: null,
     note: "这是一段用于登录后体验回归的旅程。",
     lightColor,
-    lightEffect: null,
-    coverMediaAssetId: null,
-    revision: 1,
-    createdByUserId: "qa-user",
-    createdAt: `${startedOn}T00:00:00.000Z`,
-    updatedAt: `${startedOn}T00:00:00.000Z`,
     routePoints: [{
       id: `qa-point-${index}`,
       journeyId: id,
@@ -49,8 +42,7 @@ function makeJourney(index, startedOn, title, lightColor, label) {
       note: null,
       createdAt: `${startedOn}T00:00:00.000Z`,
     }],
-    media: [],
-  };
+  });
 }
 
 function overlapPairs(items) {
@@ -138,22 +130,16 @@ async function verifyAtlasShell() {
     reducedMotion: "reduce",
   });
   try {
-    await page.route("**/api/journeys", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ journeys }),
-    }));
+    await stubApi(page, { journeys });
     // A deployment that routes sentences, so the desktop header carries the
     // command-bar trigger and the nav checks below measure it too.
-    await page.route("**/api/intents/capabilities", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
+    await stubApi(page, {
+      capabilities: {
         share: { configured: true, mediaFilter: false },
         routeOrder: { configured: true },
         router: { configured: true, intents: ["share", "route-order", "navigate", "globe-focus"] },
-      }),
-    }));
+      },
+    });
     await page.goto(`${origin}/?qaState=living-atlas`, { waitUntil: "domcontentloaded" });
     await page.locator(".living-atlas").waitFor({ state: "visible" });
 
@@ -441,19 +427,13 @@ async function verifyMobileV2InteractionContract() {
     }],
   }));
   try {
-    await page.route("**/api/journeys", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ journeys: historyJourneys }),
-    }));
-    await page.route("**/api/uploads/assets/*/read-url", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        url: "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=",
+    await stubApi(page, {
+      journeys: historyJourneys,
+      assets: {
+        url: ONE_PIXEL_GIF,
         expiresAt: "2026-08-30T00:00:00.000Z",
-      }),
-    }));
+      },
+    });
     await page.goto(`${origin}/?qaState=living-atlas`, { waitUntil: "domcontentloaded" });
     const chip = page.locator(".mobile-v2__journey-chip");
     await chip.waitFor({ state: "visible" });
@@ -729,11 +709,7 @@ async function verifyMobileJourneySheetHandle() {
     isMobile: true,
   });
   try {
-    await page.route("**/api/journeys", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ journeys }),
-    }));
+    await stubApi(page, { journeys });
     await page.goto(`${origin}/?qaState=living-atlas`, { waitUntil: "domcontentloaded" });
     const chip = page.locator(".mobile-v2__journey-chip");
     const sheet = page.locator(".mobile-v2__sheet");
@@ -920,19 +896,13 @@ async function verifyMobileStoryInertOwnership() {
   }));
   const rounds = [];
   try {
-    await page.route("**/api/journeys", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ journeys: storyJourneys }),
-    }));
-    await page.route("**/api/uploads/assets/*/read-url", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        url: "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=",
+    await stubApi(page, {
+      journeys: storyJourneys,
+      assets: {
+        url: ONE_PIXEL_GIF,
         expiresAt: "2026-08-30T00:00:00.000Z",
-      }),
-    }));
+      },
+    });
     await page.goto(`${origin}/?qaState=living-atlas`, { waitUntil: "domcontentloaded" });
     const chip = page.locator(".mobile-v2__journey-chip");
     await chip.waitFor({ state: "visible" });
@@ -1474,11 +1444,7 @@ async function verifyComposerGlobeRoundTrip() {
     attribution: provider ? { label: provider, url: "https://example.com/qa-geocode" } : null,
   });
 
-  await page.route("**/api/journeys", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ journeys }),
-  }));
+  await stubApi(page, { journeys });
   await page.route("**/api/locations/reverse?*", async (route) => {
     reverseRequestCount += 1;
     const requestNumber = reverseRequestCount;
@@ -1955,34 +1921,15 @@ async function verifyAccountDock() {
     });
     // #332: the Earth experience hydration read every signed-in mount issues.
     // Unstubbed it falls through to no API and logs a 500 the console assertions catch.
-    await page.route("**/api/account-preferences/media-presentation", (route) => route.fulfill({
-      status: 200, contentType: "application/json", body: JSON.stringify({ style: "classic" }),
-    }));
-    await page.route("**/api/account-preferences/earth-experience", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ earthExperience: "default", revision: 0, updatedAt: null }),
-    }));
-    await page.route("**/api/atlases/current", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ atlas: { id: "qa-atlas", title: "QA Atlas", dedication: "同行记忆" }, role: "owner" }),
-    }));
-    await page.route("**/api/journeys", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ journeys }),
-    }));
-    await page.route("**/api/home-bases/dismissal", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ dismissals: [] }),
-    }));
-    await page.route("**/api/home-bases", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ periods: [] }),
-    }));
+    await stubApi(page, {
+      preferences: CLASSIC_PREFERENCES,
+      atlas: { atlas: { id: "qa-atlas", title: "QA Atlas", dedication: "同行记忆" }, role: "owner" },
+      journeys,
+      homeBases: {
+        dismissals: [],
+        periods: [],
+      },
+    });
     await page.goto(`${origin}/?qaState=atlas-gateway&qaLite=1`, { waitUntil: "domcontentloaded" });
     await page.locator('input[type="email"]').fill("qa@example.com");
     await page.locator('input[type="password"]').fill("password1234");
@@ -2256,23 +2203,15 @@ async function verifyAccountDock() {
 
 async function verifyFinalAcceptanceMobileFlow() {
   console.error("[qa-post-login] final acceptance mobile app flow");
-  const onePixelGif = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
   const tinyAudio = "data:audio/mpeg;base64,AAAA";
   const targetTitle = "FINAL ACCEPTANCE · NIGHT TRAIN";
-  const targetJourney = {
+  const targetJourney = fixtureJourney({
     id: "fa-journey-target",
-    atlasId: "qa-atlas",
     title: targetTitle,
     startedOn: "2026-08-20",
-    endedOn: null,
     note: "用于最终验收的真实应用旅程。",
-    lightColor: "#77c8c2",
     lightEffect: "aurora",
     coverMediaAssetId: "fa-image-1",
-    revision: 1,
-    createdByUserId: "qa-user",
-    createdAt: "2026-08-20T00:00:00.000Z",
-    updatedAt: "2026-08-20T00:00:00.000Z",
     routePoints: [
       {
         id: "fa-point-1",
@@ -2340,7 +2279,7 @@ async function verifyFinalAcceptanceMobileFlow() {
         createdAt: "2026-08-20T00:11:00.000Z",
       },
     ],
-  };
+  });
   const overBudgetJourney = {
     ...targetJourney,
     id: "fa-journey-over-budget",
@@ -2832,42 +2771,25 @@ async function verifyFinalAcceptanceMobileFlow() {
       });
       // #332: the Earth experience hydration read every signed-in mount issues.
       // Unstubbed it falls through to no API and logs a 500 the console assertions catch.
-      await page.route("**/api/account-preferences/media-presentation", (route) => route.fulfill({
-        status: 200, contentType: "application/json", body: JSON.stringify({ style: "classic" }),
-      }));
-      await page.route("**/api/account-preferences/earth-experience", (route) => route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ earthExperience: "default", revision: 0, updatedAt: null }),
-      }));
+      await stubApi(page, {
+        preferences: CLASSIC_PREFERENCES,
+      });
       // The Atlas reads the command-bar capability on every desktop owner mount.
       // Unstubbed it falls through to no API and logs a 500 the console assertions catch.
-      await page.route("**/api/intents/capabilities", (route) => route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
+      await stubApi(page, {
+        capabilities: {
           share: { configured: false, mediaFilter: false },
           routeOrder: { configured: false },
-        }),
-      }));
-      await page.route("**/api/atlases/current", (route) => route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
+        },
+        atlas: {
           atlas: { id: "qa-atlas", title: "QA Atlas", dedication: "Final acceptance" },
           role: "owner",
-        }),
-      }));
-      await page.route("**/api/home-bases/dismissal", (route) => route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ dismissals: [] }),
-      }));
-      await page.route("**/api/home-bases", (route) => route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ periods: [] }),
-      }));
+        },
+        homeBases: {
+          dismissals: [],
+          periods: [],
+        },
+      });
       // Editing an existing Journey reads its recorded tracks on mount. This
       // fixture has none; keep the read inside the authenticated QA API surface.
       await page.route("**/api/journey-recorded-tracks/*", (route) => route.fulfill({
@@ -2945,7 +2867,7 @@ async function verifyFinalAcceptanceMobileFlow() {
         });
       });
       const storyMediaRead = (assetId) => ({
-        url: assetId === "fa-soundtrack-1" ? tinyAudio : onePixelGif,
+        url: assetId === "fa-soundtrack-1" ? tinyAudio : ONE_PIXEL_GIF,
         expiresAt: validFixtureExpiry,
       });
       await page.route("**/api/uploads/assets/read-urls", (route) => {
@@ -4585,7 +4507,7 @@ async function verifyTransientJourneyFocus() {
   await runCase(true);
 }
 
-try {
+await runLane("post-login-controls", async () => {
   if (finalAcceptanceOnly) {
     await verifyFinalAcceptanceMobileFlow();
   } else if (atlasShellOnly) {
@@ -4600,15 +4522,6 @@ try {
     await verifyTransientJourneyFocus();
     await verifyAccountDock();
   }
-} catch (error) {
-  // The accumulated results are this lane's only diagnostic record; a thrown
-  // step must not take them down with it (#439). Print first, then rethrow so
-  // the original failure and the non-zero exit are unchanged.
-  console.log(JSON.stringify(results, null, 2));
-  throw error;
-} finally {
-  await browser.close();
-}
+}, { browser, checks: results });
 
-console.log(JSON.stringify(results, null, 2));
 if (failed) process.exitCode = 1;

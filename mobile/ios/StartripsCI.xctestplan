@@ -1,0 +1,41 @@
+{
+  "configurations": [
+    {
+      "id": "E6F41606-B122-4BF0-8A94-ECDB7F3EACE1",
+      "name": "Debug",
+      "options": {}
+    }
+  ],
+  "defaultOptions": {
+    "targetForVariableExpansion": {
+      "containerPath": "container:Startrips.xcodeproj",
+      "identifier": "A00000000000000000000010",
+      "name": "Startrips"
+    }
+  },
+  "testTargets": [
+    {
+      "target": {
+        "containerPath": "container:NativeMedia",
+        "identifier": "StartripsMediaTests",
+        "name": "StartripsMediaTests"
+      }
+    },
+    {
+      "target": {
+        "containerPath": "container:Startrips.xcodeproj",
+        "identifier": "A00000000000000000000011",
+        "name": "StartripsTests"
+      }
+    },
+    {
+      "parallelizable": true,
+      "target": {
+        "containerPath": "container:Startrips.xcodeproj",
+        "identifier": "A00000000000000000000012",
+        "name": "StartripsUITests"
+      }
+    }
+  ],
+  "version": 1
+}

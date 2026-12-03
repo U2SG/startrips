@@ -1,6 +1,7 @@
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { fixtureJourney, qaOrigin, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 const browser = await launchQaBrowser();
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
 let failure = null;
@@ -8,19 +9,13 @@ let journeyMutationCount = 0;
 let uploadMutationCount = 0;
 
 const journeyId = "qa-preview-journey";
-const journey = {
+const journey = fixtureJourney({
   id: journeyId,
-  atlasId: "qa-atlas",
   title: "Persisted preview source",
   startedOn: "2026-09-10",
   endedOn: "2026-09-12",
   note: "Persisted Journey note",
-  lightColor: "#77c8c2",
-  lightEffect: null,
-  coverMediaAssetId: null,
   revision: 4,
-  createdByUserId: "qa-user",
-  createdAt: "2026-09-10T00:00:00.000Z",
   updatedAt: "2026-09-12T00:00:00.000Z",
   routePoints: Array.from({ length: 8 }, (_, index) => ({
     id: `qa-preview-point-${index}`,
@@ -37,8 +32,7 @@ const journey = {
     note: index === 2 ? "Persisted point note" : null,
     createdAt: "2026-09-10T00:00:00.000Z",
   })),
-  media: [],
-};
+});
 
 function fail(message, detail = null) {
   throw new Error(detail === null ? message : `${message}: ${JSON.stringify(detail)}`);
@@ -50,11 +44,7 @@ try {
     if (request.method() !== "GET" && url.pathname.startsWith("/api/journeys")) journeyMutationCount += 1;
     if (request.method() !== "GET" && url.pathname.startsWith("/api/uploads")) uploadMutationCount += 1;
   });
-  await page.route("**/api/journeys", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ journeys: [journey] }),
-  }));
+  await stubApi(page, { journeys: [journey] });
   await page.route(`**/api/journeys/${journeyId}`, (route) => {
     if (route.request().method() === "GET") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ journey }) });
