@@ -1,22 +1,8 @@
+import { PARTICLE_BASE_LAND_SOURCE } from "./earthLandData";
 import { resolveGlobeSemanticZoom, type GlobeSemanticZoom } from "./semanticZoom";
 
+export { PARTICLE_BASE_LAND_SOURCE, PARTICLE_REFINEMENT_LAND_SOURCE } from "./earthLandData";
 export type ParticleLodQuality = "low" | "high";
-
-export const PARTICLE_BASE_LAND_SOURCE = {
-  path: "/earth/ne_110m_land.geojson",
-  vectorScale: "110m",
-  maskWidth: 720,
-  maskHeight: 360,
-  maskDegreesPerPixel: 0.5,
-} as const;
-
-export const PARTICLE_REFINEMENT_LAND_SOURCE = {
-  path: "/earth/ne_50m_land.geojson",
-  vectorScale: "50m",
-  maskWidth: 1440,
-  maskHeight: 720,
-  maskDegreesPerPixel: 0.25,
-} as const;
 
 // Backwards-compatible name for callers/tests that refer to the stable global
 // base source. High-zoom refinement deliberately uses the finer 50m source.

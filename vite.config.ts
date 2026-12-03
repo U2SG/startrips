@@ -2,6 +2,8 @@ import { readdir, rm, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { defineConfig, type ResolvedConfig } from "vite";
 
+import { earthAssetsPlugin } from "./scripts/build-earth-data.mjs";
+
 const apiTarget = process.env.API_DEV_TARGET ?? "http://127.0.0.1:8787";
 
 // Fixtures in public/ that only development previews and browser QA load.
@@ -23,7 +25,8 @@ async function sizeOf(path: string): Promise<number> {
 let resolvedConfig: ResolvedConfig | undefined;
 
 export default defineConfig({
-  plugins: [{
+  worker: { format: "es" },
+  plugins: [earthAssetsPlugin(), {
     name: "production-public-boundary",
     apply: "build",
     configResolved(config) {

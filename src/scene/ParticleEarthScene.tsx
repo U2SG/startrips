@@ -28,6 +28,8 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import { earthAssets, loadEarthAsset } from "./earthAssetLoader";
+import { isParticleLand } from "./earthLandData";
 import { GLOBE_MODE_CONFIG, type GlobeMode } from "./globeMode";
 import { getLightEffectPalette } from "../journey/lightEffects";
 import {
@@ -39,6 +41,7 @@ import {
   cityLabelFacingThreshold,
   loadCityTiers,
   resolveCityDisplayName,
+  retainLoadedCapitalCities,
   selectCityCandidates,
   type CityPoint,
 } from "./cityLabels";
@@ -61,7 +64,6 @@ import {
   buildSeededSpherePoints,
   buildRouteArcLegSamples,
   buildRouteArcSamples,
-  buildSphericalRingSegments,
   getSphericalRouteFocus,
   latLonToVector3,
   GEOGRAPHIC_SURFACE_RADIUS,
@@ -127,7 +129,6 @@ import {
 import {
   COASTLINE_SPATIAL_CACHE_LIMIT,
   RefinementCache,
-  buildRegionalCoastlinePositions,
   resolveCoastlineRefinementRegion,
 } from "./coastlineSpatialLod";
 import {
@@ -145,7 +146,6 @@ import {
   type CoastlineLocalManifest,
 } from "./coastlineLocalLod";
 import {
-  PARTICLE_BASE_LAND_SOURCE,
   PARTICLE_REFINEMENT_CACHE_LIMIT,
   PARTICLE_REFINEMENT_LAND_SOURCE,
   ParticleRefinementBuildGuard,
@@ -483,8 +483,6 @@ export const MAX_RENDERED_ROUTE_LABELS = 6;
 export const MAX_ROUTE_LABEL_CANDIDATES = 24;
 export const MAX_RENDERED_MOBILE_ROUTE_LABELS = 3;
 export const CITY_LABEL_BUDGET = 72;
-export const MAX_RENDERED_COASTLINE_VERTICES = 20_000;
-export const COASTLINE_LOD_VERTEX_BUDGET = { far: 20_000, mid: 32_000, near: 52_000 } as const;
 /**
  * #237 Phase A - the coastline reads above the particle surface through DEPTH,
  * not through a larger radius.
@@ -1570,23 +1568,6 @@ interface ParticleEarthSceneProps {
   };
 }
 
-interface LandGeometry {
-  type: "Polygon" | "MultiPolygon";
-  coordinates: number[][][] | number[][][][];
-}
-
-interface LandFeatureCollection {
-  features: Array<{ geometry: LandGeometry | null }>;
-}
-
-interface ParticleLandMask {
-  mask: Uint8ClampedArray;
-  rings: number[][][];
-  width: number;
-  height: number;
-  vectorScale: string;
-}
-
 interface ParticleRefinementLayer {
   cacheKey: string;
   region: ParticleRefinementRegion;
@@ -1643,107 +1624,32 @@ export function releaseFailedParticleRefinementRequest({
     : requestedCacheKey;
 }
 
-function unwrapRing(ring: number[][], width: number) {
-  const points: Array<[number, number]> = [];
-  let previousX: number | null = null;
-  let offset = 0;
-
-  ring.forEach(([lon, lat]) => {
-    let x = ((lon + 180) / 360) * width + offset;
-    if (previousX !== null && x - previousX > width / 2) {
-      offset -= width;
-      x -= width;
-    } else if (previousX !== null && previousX - x > width / 2) {
-      offset += width;
-      x += width;
-    }
-    points.push([x, ((90 - lat) / 180) * (width / 2)]);
-    previousX = x;
-  });
-
-  return points;
-}
-
-function drawPolygonMask(
-  context: CanvasRenderingContext2D,
-  polygon: number[][][],
-  width: number,
-) {
-  for (const shift of [-width, 0, width]) {
-    context.beginPath();
-    polygon.forEach((ring) => {
-      const points = unwrapRing(ring, width);
-      points.forEach(([x, y], index) => {
-        if (index === 0) context.moveTo(x + shift, y);
-        else context.lineTo(x + shift, y);
-      });
-      context.closePath();
-    });
-    context.fill("evenodd");
-  }
-}
-
-async function buildParticleLandMask(source: {
-  path: string;
-  vectorScale: string;
-  maskWidth: number;
-  maskHeight: number;
-}, retainRings = true) {
-  const { maskWidth: width, maskHeight: height, path, vectorScale } = source;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) return null;
-
-  const response = await fetch(path);
-  if (!response.ok) return null;
-  const collection = (await response.json()) as LandFeatureCollection;
-  const rings: number[][][] = [];
-  context.clearRect(0, 0, width, height);
-  context.fillStyle = "#fff";
-
-  collection.features.forEach(({ geometry }) => {
-    if (!geometry) return;
-    const polygons =
-      geometry.type === "Polygon"
-        ? [geometry.coordinates as number[][][]]
-        : (geometry.coordinates as number[][][][]);
-    polygons.forEach((polygon) => {
-      drawPolygonMask(context, polygon, width);
-      if (retainRings) rings.push(...polygon);
-    });
-  });
-  return {
-    mask: context.getImageData(0, 0, width, height).data,
-    rings,
-    width,
-    height,
-    vectorScale,
-  };
-}
-
-const loadParticleLandMask = createRetryableParticleResourceLoader(
-  () => buildParticleLandMask(PARTICLE_BASE_LAND_SOURCE),
-);
-
 const loadParticleRefinementLandMask = createRetryableParticleResourceLoader(
-  () => buildParticleLandMask(PARTICLE_REFINEMENT_LAND_SOURCE, false),
+  () => loadEarthAsset({ kind: "mask", path: earthAssets.refinementMask }),
 );
 
-function isParticleLand(source: ParticleLandMask, lat: number, lon: number) {
-  const longitudeUnit = (((lon + 180) % 360) + 360) % 360 / 360;
-  const x = Math.min(source.width - 1, Math.floor(longitudeUnit * source.width));
-  const y = Math.min(
-    source.height - 1,
-    Math.max(0, Math.floor(((90 - lat) / 180) * source.height)),
-  );
-  return source.mask[(y * source.width + x) * 4 + 3] >= 128;
+const binaryPositions = new Map<string, () => Promise<Float32Array | null>>();
+
+function loadEarthPositions(path: string) {
+  let load = binaryPositions.get(path);
+  if (!load) {
+    load = createRetryableParticleResourceLoader(
+      () => loadEarthAsset({ kind: "positions", path }),
+    );
+    binaryPositions.set(path, load);
+  }
+  return load();
 }
 
-async function buildLandVisualData(count: number) {
-  const source = await loadParticleLandMask();
-  if (!source) {
+async function buildLandVisualData(quality: keyof typeof QUALITY_PROFILE) {
+  const count = QUALITY_PROFILE[quality].particleCount;
+  const [particles, far, mid, near] = await Promise.all([
+    loadEarthPositions(earthAssets.particles[quality]),
+    loadEarthPositions(earthAssets.coastline.far),
+    loadEarthPositions(earthAssets.coastline.mid),
+    loadEarthPositions(earthAssets.coastline.near),
+  ]);
+  if (particles?.length !== count * 3 || !far || !mid || !near) {
     return {
       particlePositions: buildSeededSpherePoints(count, 1908),
       coastlinePositions: new Float32Array(),
@@ -1751,75 +1657,12 @@ async function buildLandVisualData(count: number) {
       landSourceAvailable: false,
     };
   }
-
-  const points = new Float32Array(count * 3);
-  let accepted = 0;
-
-  for (let attempt = 1; accepted < count && attempt < count * 80; attempt += 1) {
-    const longitudeUnit = (attempt * 0.7548776662466927 + 0.1387) % 1;
-    const latitudeUnit = (attempt * 0.5698402909980532 + 0.4173) % 1;
-    const lon = longitudeUnit * 360 - 180;
-    const sphereY = latitudeUnit * 2 - 1;
-    const lat = (Math.asin(sphereY) * 180) / Math.PI;
-    if (!isParticleLand(source, lat, lon)) continue;
-    latLonToVector3(lat, lon, 1.39).toArray(points, accepted * 3);
-    accepted += 1;
-  }
-
-  if (accepted < count) {
-    const fallback = buildSeededSpherePoints(count - accepted, 7201);
-    for (let index = 0; index < fallback.length; index += 1) {
-      points[accepted * 3 + index] = fallback[index] * 1.39;
-    }
-  }
-
   return {
-    particlePositions: points,
-    coastlinePositions: buildSphericalRingSegments(
-      source.rings,
-      GEOGRAPHIC_SURFACE_RADIUS,
-      MAX_RENDERED_COASTLINE_VERTICES,
-    ),
-    detailedCoastlinePositions: {
-      mid: buildSphericalRingSegments(
-        source.rings,
-        GEOGRAPHIC_SURFACE_RADIUS,
-        COASTLINE_LOD_VERTEX_BUDGET.mid,
-      ),
-      near: buildSphericalRingSegments(
-        source.rings,
-        GEOGRAPHIC_SURFACE_RADIUS,
-        COASTLINE_LOD_VERTEX_BUDGET.near,
-      ),
-    },
+    particlePositions: particles,
+    coastlinePositions: far,
+    detailedCoastlinePositions: { mid, near },
     landSourceAvailable: true,
   };
-}
-
-async function loadDetailedCoastlineData() {
-  try {
-    const response = await fetch("/earth/ne_50m_land.geojson");
-    if (!response.ok) return null;
-    const collection = (await response.json()) as LandFeatureCollection;
-    const rings: number[][][] = [];
-    collection.features.forEach(({ geometry }) => {
-      if (!geometry) return;
-      const polygons = geometry.type === "Polygon"
-        ? [geometry.coordinates as number[][][]]
-        : (geometry.coordinates as number[][][][]);
-      polygons.forEach((polygon) => rings.push(...polygon));
-    });
-    return {
-      rings,
-      mid: buildSphericalRingSegments(
-        rings,
-        GEOGRAPHIC_SURFACE_RADIUS,
-        COASTLINE_LOD_VERTEX_BUDGET.mid,
-      ),
-    };
-  } catch {
-    return null;
-  }
 }
 
 const loadLocalCoastlineManifest = createRetryableParticleResourceLoader(
@@ -3577,6 +3420,8 @@ export function ParticleEarthScene({
     // capitals/province seats first, prefecture cities next, then counties
     // and towns; all labels are clickable for point picking.
     let cityTierData: { cities: CityPoint[] } | null = null;
+    let cityDetailRequested = false;
+    let cityDetailReady = false;
     let lastCityTier: "capitals" | "prefectures" | "all" | null = null;
     let semanticZoomState: GlobeSemanticZoomState = resolveGlobeSemanticZoom({ zoom: interactiveZoom, qualityProfile: currentQuality });
     // Null until the first publish, so a Dive owner that mounts with the camera
@@ -3613,12 +3458,13 @@ export function ParticleEarthScene({
       cityLabelPool.push(entry);
       return entry;
     };
-    void loadCityTiers().then((tiers) => {
-      cityTierData = tiers;
-      // City data usually arrives after the intro/focus animation has already
-      // settled, when projection states no longer change and the city block
-      // would otherwise never run. Force one full refresh so labels appear.
+    const applyCities = (cities: CityPoint[]) => {
+      cityTierData = { cities };
       routeProjectionRevision += 1;
+      wakeRenderLoop();
+    };
+    void loadCityTiers(earthAssets.cityCapitals).then(({ cities }) => {
+      if (!disposed && !cityDetailReady) applyCities(cities);
     }).catch(() => undefined);
 
     // Reading the card's box is a layout read, so it is sampled at 10 Hz while
@@ -5114,7 +4960,6 @@ export function ParticleEarthScene({
     const coastlineLocalChunkCache = new RefinementCache<CoastlineLocalChunk>(COASTLINE_LOCAL_CACHE_LIMIT);
     const coastlineRefinementBuildGuard = new ParticleRefinementBuildGuard();
     coastlineRefinementBuildGuard.setVisible(!document.hidden);
-    let detailedCoastlineRings: number[][][] = [];
     let detailedMidCoastlineReady = false;
     let activeCoastlineRegionKey: string | null = null;
     let requestedCoastlineCacheKey: string | null = null;
@@ -5273,7 +5118,13 @@ export function ParticleEarthScene({
         const sample = await buildRegionalLandSample({
           region,
           count: particleCap,
-          isLand: (lat, lon) => isParticleLand(source, lat, lon),
+          isLand: (lat, lon) => isParticleLand(
+            source,
+            PARTICLE_REFINEMENT_LAND_SOURCE.maskWidth,
+            PARTICLE_REFINEMENT_LAND_SOURCE.maskHeight,
+            lat,
+            lon,
+          ),
           shouldContinue: () => (
             currentQuality === qualityAtRequest
             && refinementBuildGuard.isCurrent(ticket)
@@ -5361,21 +5212,24 @@ export function ParticleEarthScene({
       requestedCoastlineCacheKey = cacheKey;
       const ticket = coastlineRefinementBuildGuard.request(cacheKey);
       const regionalCacheKey = `${qualityAtRequest}:50m:${regional.key}`;
-      const readRegionalPositions = () => {
-        if (detailedCoastlineRings.length === 0) return null;
+      const readRegionalPositions = async () => {
         const cached = coastlineRefinementCache.get(regionalCacheKey);
         if (cached) return { positions: cached, cached: true };
-        const positions = buildRegionalCoastlinePositions({
-          rings: detailedCoastlineRings,
+        const positions = await loadEarthAsset({
+          kind: "regional",
+          path: earthAssets.coastlineRings,
           region: regional,
           quality: qualityAtRequest,
         });
+        if (!positions || !coastlineRefinementBuildGuard.isCurrent(ticket)) return null;
         coastlineRefinementCache.set(regionalCacheKey, positions);
         return { positions, cached: false };
       };
-      const applyRegionalFallback = (source: string) => {
+      const regionalResultPending = readRegionalPositions();
+      const applyRegionalFallback = async (source: string) => {
         if (currentQuality !== qualityAtRequest || !coastlineRefinementBuildGuard.isCurrent(ticket)) return;
-        const regionalResult = readRegionalPositions();
+        const regionalResult = await regionalResultPending;
+        if (!coastlineRefinementBuildGuard.isCurrent(ticket)) return;
         if (!regionalResult) {
           requestedCoastlineCacheKey = null;
           coastlineRefinementState = "awaiting-50m";
@@ -5394,7 +5248,7 @@ export function ParticleEarthScene({
       if (!localCell || !useLocalSource) {
         coastlineRefinementRequests += 1;
         coastlineRefinementState = "building";
-        applyRegionalFallback(localCell ? "50m-regional-local-backoff" : "50m-regional-foundation");
+        void applyRegionalFallback(localCell ? "50m-regional-local-backoff" : "50m-regional-foundation");
         return;
       }
 
@@ -5409,7 +5263,7 @@ export function ParticleEarthScene({
         ) {
           if (manifest === null && coastlineRefinementBuildGuard.isCurrent(ticket)) {
             localCoastlineRetryAt = performance.now() + 5_000;
-            applyRegionalFallback("50m-regional-fallback");
+            void applyRegionalFallback("50m-regional-fallback");
           }
           return;
         }
@@ -5419,7 +5273,7 @@ export function ParticleEarthScene({
           .filter((entry): entry is CoastlineLocalManifest["chunks"][number] => Boolean(entry));
         if (entries.length === 0) {
           localCoastlineRetryAt = performance.now() + 5_000;
-          applyRegionalFallback("50m-regional-fallback");
+          void applyRegionalFallback("50m-regional-fallback");
           return;
         }
         const chunks = await Promise.all(entries.map(readLocalCoastlineChunk));
@@ -5429,10 +5283,11 @@ export function ParticleEarthScene({
         ) return;
         if (chunks.some((chunk) => chunk === null)) {
           localCoastlineRetryAt = performance.now() + 5_000;
-          applyRegionalFallback("50m-regional-fallback");
+          void applyRegionalFallback("50m-regional-fallback");
           return;
         }
-        const regionalResult = readRegionalPositions();
+        const regionalResult = await regionalResultPending;
+        if (!coastlineRefinementBuildGuard.isCurrent(ticket)) return;
         if (!regionalResult) {
           requestedCoastlineCacheKey = null;
           coastlineRefinementState = "awaiting-50m";
@@ -5610,7 +5465,7 @@ export function ParticleEarthScene({
         coastlinePositions,
         detailedCoastlinePositions,
         landSourceAvailable,
-      } = await buildLandVisualData(QUALITY_PROFILE[nextQuality].particleCount);
+      } = await buildLandVisualData(nextQuality);
       if (disposed || revision !== qualityBuildRevision || currentQuality !== nextQuality) return;
 
       const nextParticleGeometry = createPositionGeometry(particlePositions, createBurstTargets(particlePositions));
@@ -5633,24 +5488,24 @@ export function ParticleEarthScene({
       coastlineGeometry = nextCoastlineGeometry;
       coastlines.geometry = coastlineGeometry;
       previousCoastlineGeometry.dispose();
-      const applyDetailedCoastlinePositions = (positionsByLod: { mid: Float32Array; near: Float32Array }) => {
-        for (const [lod, positions] of Object.entries(positionsByLod) as ["mid" | "near", Float32Array][]) {
-          const nextGeometry = createPositionGeometry(positions);
-          if (positions.length > 0) nextGeometry.computeBoundingSphere();
-          if (lod === "mid") {
-            const previous = midCoastlineGeometry; midCoastlineGeometry = nextGeometry; midCoastlines.geometry = nextGeometry; previous.dispose();
-          } else if (activeCoastlineRegionKey) {
-            // #154 review: a quality rebuild owns the base/mid data, but an
-            // already-committed near refinement has its own exact cache key.
-            // Keep that geometry visible until the new-quality refinement
-            // replaces it, so the key and pixels cannot diverge for one frame.
-            nextGeometry.dispose();
-          } else {
-            const previous = nearCoastlineGeometry; nearCoastlineGeometry = nextGeometry; nearCoastlines.geometry = nextGeometry; previous.dispose();
-          }
-        }
+      const applyMidCoastlinePositions = (positions: Float32Array) => {
+        const geometry = createPositionGeometry(positions);
+        if (positions.length > 0) geometry.computeBoundingSphere();
+        midCoastlineGeometry.dispose();
+        midCoastlineGeometry = geometry;
+        midCoastlines.geometry = geometry;
       };
-      applyDetailedCoastlinePositions(detailedCoastlinePositions);
+      applyMidCoastlinePositions(detailedCoastlinePositions.mid);
+      // #154: the near refinement owns its exact cache key and geometry until
+      // the replacement for this quality is committed.
+      if (!activeCoastlineRegionKey) {
+        const positions = detailedCoastlinePositions.near;
+        const geometry = createPositionGeometry(positions);
+        if (positions.length > 0) geometry.computeBoundingSphere();
+        nearCoastlineGeometry.dispose();
+        nearCoastlineGeometry = geometry;
+        nearCoastlines.geometry = geometry;
+      }
       detailedMidCoastlineReady = false;
 
       host.dataset.quality = nextQuality;
@@ -5668,16 +5523,15 @@ export function ParticleEarthScene({
         latestOnReady.current?.();
       }
 
-      void loadDetailedCoastlineData().then((detailed) => {
-        if (!detailed || disposed || revision !== qualityBuildRevision || currentQuality !== nextQuality) return;
-        detailedCoastlineRings = detailed.rings;
-        applyDetailedCoastlinePositions({ mid: detailed.mid, near: nearCoastlineGeometry.getAttribute("position")
-          ? new Float32Array((nearCoastlineGeometry.getAttribute("position") as BufferAttribute).array as ArrayLike<number>)
-          : new Float32Array() });
+      void loadEarthPositions(earthAssets.coastline.detailedMid).then((mid) => {
+        if (!mid || disposed || revision !== qualityBuildRevision || currentQuality !== nextQuality) return;
+        applyMidCoastlinePositions(mid);
         detailedMidCoastlineReady = true;
         if (!activeCoastlineRegionKey && requestedCoastlineCacheKey === null) {
           coastlineRefinementState = "idle";
         }
+        routeProjectionRevision += 1;
+        wakeRenderLoop();
       });
     };
 
@@ -6225,6 +6079,14 @@ export function ParticleEarthScene({
       });
       host.dataset.semanticZoom = semanticZoomState.state;
       host.dataset.cityLod = semanticZoomState.cityTier;
+      if (semanticZoomState.cityTier !== "capitals" && !cityDetailRequested) {
+        cityDetailRequested = true;
+        void loadCityTiers().then(({ cities }) => {
+          if (disposed) return;
+          cityDetailReady = true;
+          applyCities(cityTierData ? retainLoadedCapitalCities(cityTierData.cities, cities) : cities);
+        }).catch(() => undefined);
+      }
       host.dataset.localProgress = semanticZoomState.snapshot.localProgress.toFixed(3);
       let coastlineDayNight = 1;
       if (dayNightEnabled) {

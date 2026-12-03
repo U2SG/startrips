@@ -9,6 +9,8 @@ import {
   Vector3,
 } from "three";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { buildEarthData } from "../../scripts/build-earth-data.mjs";
 import { describe, expect, it, vi } from "vitest";
 import { GLOBE_MODE_CONFIG, type GlobeMode } from "./globeMode";
 import { QUALITY_PROFILE } from "./renderBudget";
@@ -1406,7 +1408,7 @@ describe("#219 the focus signal shares the Route Point anchor", () => {
     expect(shader.vertexShader).toContain(COASTLINE_DEPTH_BIAS_CHUNK);
   });
 
-  it("keeps every coastline path on the geographic surface radius (#237)", () => {
+  it("keeps every coastline path on the geographic surface radius (#237)", async () => {
     const source = readFileSync(
       new URL("./ParticleEarthScene.tsx", import.meta.url),
       "utf8",
@@ -1418,13 +1420,22 @@ describe("#219 the focus signal shares the Route Point anchor", () => {
     expect(shells).toHaveLength(2);
     expect(source).toMatch(/shellPositions\[index\] \*= 1\.405;/);
     expect(source).toMatch(/const radius = 1\.405 \+ \(\(index \* 31\) % 17\) \* 0\.002;/);
-    // Every buildSphericalRingSegments call in the module - the far, mid and
-    // near builders plus the detailed loader - names the constant.
-    const ringBuilds = source.match(/buildSphericalRingSegments\(/g) ?? [];
-    expect(ringBuilds).toHaveLength(4);
-    expect(
-      source.match(/buildSphericalRingSegments\(\s*[A-Za-z.]+,\s*GEOGRAPHIC_SURFACE_RADIUS,/g),
-    ).toHaveLength(4);
+    const { assets, manifest } = await buildEarthData(fileURLToPath(new URL("../..", import.meta.url)));
+    for (const path of new Set(Object.values(manifest.coastline))) {
+      const positions = assets.get(path)?.source;
+      if (!positions?.length) throw new Error(`Missing coastline asset: ${path}`);
+      expect(positions.length % 12).toBe(0);
+      let largestRadiusError = 0;
+      for (let offset = 0; offset < positions.length; offset += 12) {
+        const radius = Math.hypot(
+          positions.readFloatLE(offset),
+          positions.readFloatLE(offset + 4),
+          positions.readFloatLE(offset + 8),
+        );
+        largestRadiusError = Math.max(largestRadiusError, Math.abs(radius - GEOGRAPHIC_SURFACE_RADIUS));
+      }
+      expect(largestRadiusError).toBeLessThan(2e-7);
+    }
 
     // The decorative layers named out of scope by #237 keep their own scales.
     expect(source).toMatch(/wire\.scale\.setScalar\(1\.006\);/);

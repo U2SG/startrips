@@ -40,6 +40,14 @@
 		header Cache-Control "public, max-age=31536000, immutable"
 	}
 
+	handle /earth/generated/* {
+		root * /srv
+		file_server {
+			precompressed gzip
+		}
+		header Cache-Control "public, max-age=31536000, immutable"
+	}
+
 	@atlasStatic path /earth/* /brand/*
 	handle @atlasStatic {
 		root * /srv

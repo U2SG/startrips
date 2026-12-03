@@ -9,7 +9,8 @@ task_plan.md
 findings.md
 progress.md
 docs
-scripts
+scripts/*
+!scripts/build-earth-data.mjs
 **/*.test.ts
 **/*.test.tsx
 server/tests

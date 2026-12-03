@@ -8,10 +8,15 @@ on:
   pull_request:
     paths:
       - src/scene/**
+      - public/earth/cities.json
+      - public/earth/ne_*m_land.geojson
+      - scripts/build-earth-data.mjs
+      - vite.config.ts
       - src/preview/RouteQaPreview.tsx
       - src/preview/qaRoutes.ts
       - src/preview/qaEntry.tsx
       - scripts/qa-perf-globe.mjs
+      - scripts/qa-particle-spatial-lod.mjs
       - scripts/qa-browser.mjs
       - scripts/ci-browser-runtime.mjs
       - .github/workflows/perf-globe.yml
@@ -57,7 +62,7 @@ jobs:
       - name: Verify preinstalled browser runtime
         timeout-minutes: 1
         run: node scripts/ci-browser-runtime.mjs
-      - name: Measure Particle Earth render work
+      - name: Measure Particle Earth render work and verify spatial LOD
         run: |
           set -euo pipefail
           pnpm exec vite --host 127.0.0.1 --port 4173 > "$RUNNER_TEMP/perf-globe-vite.log" 2>&1 &
@@ -69,6 +74,7 @@ jobs:
           done
           curl --max-time 2 --fail --silent http://127.0.0.1:4173/ > /dev/null || (cat "$RUNNER_TEMP/perf-globe-vite.log" && exit 1)
           node scripts/qa-perf-globe.mjs
+          pnpm qa:particle-spatial-lod
       - name: Publish summary
         if: always()
         run: cat artifacts/perf-globe/summary.md >> "$GITHUB_STEP_SUMMARY" || true
