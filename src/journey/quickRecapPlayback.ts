@@ -127,19 +127,23 @@ function runtimeVisualCandidates(journey: Journey) {
 export function quickRecapDigestsForJourney(journey: Journey): MediaDigestV1[] {
   const { candidates, openingCoverId } = runtimeVisualCandidates(journey);
   const chapterByAssetId = new Map<string, string>();
-  const openingCover = candidates.find((asset) => asset.id === openingCoverId);
-  const orderedCandidates = openingCover ? [openingCover] : [];
-  // Playback and Story share route-owner order inside each chapter. Assign
-  // digest indices in that order so the plan preserves it after selection.
+  const orderedMediaByChapter = new Map<string, Iterator<JourneyMediaAsset, undefined>>();
   for (const [chapterId, media] of playbackMediaByChapter({ ...journey, media: candidates })) {
-    for (const asset of media) {
-      chapterByAssetId.set(asset.id, chapterId);
-      if (asset.id !== openingCoverId) orderedCandidates.push(asset);
-    }
+    for (const asset of media) chapterByAssetId.set(asset.id, chapterId);
+    orderedMediaByChapter.set(chapterId, media.filter((asset) => asset.id !== openingCoverId).values());
   }
-  // Keep unplaced candidates available for the planner's eligibility check.
-  const unplacedCandidates = candidates.filter((asset) => !chapterByAssetId.has(asset.id) && asset.id !== openingCoverId);
-  return [...orderedCandidates, ...unplacedCandidates].map<MediaDigestV1>((asset, sourceIndex) => {
+  // Keep each chapter's existing source-index slots and the explicit cover
+  // opening. Fill each chapter's slots in the route-owner order Story uses.
+  candidates.sort((left, right) => {
+    if (left.id === openingCoverId && right.id !== openingCoverId) return -1;
+    if (right.id === openingCoverId && left.id !== openingCoverId) return 1;
+    return left.sortOrder - right.sortOrder || left.id.localeCompare(right.id);
+  });
+  return candidates.map<MediaDigestV1>((slot, sourceIndex) => {
+    const chapterId = chapterByAssetId.get(slot.id);
+    const asset = chapterId === undefined || slot.id === openingCoverId
+      ? slot
+      : orderedMediaByChapter.get(chapterId)?.next().value ?? slot;
     const mediaType = visualMediaType(asset);
     const duplicateClusterId = asset.contentHashVerified === true
       ? asset.contentHash || undefined
@@ -148,7 +152,7 @@ export function quickRecapDigestsForJourney(journey: Journey): MediaDigestV1[] {
       schemaVersion: 1,
       assetId: asset.id,
       journeyId: journey.id,
-      routePointId: chapterByAssetId.get(asset.id) ?? asset.routePointId,
+      routePointId: chapterId ?? asset.routePointId,
       sourceRevision: String(journey.revision),
       mediaType,
       mimeType: asset.mimeType,
