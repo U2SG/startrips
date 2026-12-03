@@ -759,10 +759,15 @@ async function openLabelArbitration(page, posture, stage, { probe = false } = {}
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await page.locator('[data-scene-ready="true"]').waitFor({ timeout: 30_000 });
   await page.waitForFunction(() => Boolean(window.__particleEarthDebug?.()));
-  // City data is fetched, so the first frames legitimately have no labels.
-  await page.waitForFunction(() => Number(
-    document.querySelector(".particle-earth-scene")?.dataset.journeyCityLabelCount ?? 0,
-  ) > 0, null, { timeout: 30_000 });
+  // The synthetic city feed can lay out with zero visible candidates.
+  if (probe) {
+    await page.locator(".particle-earth-scene[data-journey-city-label-count]").waitFor({ timeout: 30_000 });
+  } else {
+    // City data is fetched, so the first frames legitimately have no labels.
+    await page.waitForFunction(() => Number(
+      document.querySelector(".particle-earth-scene")?.dataset.journeyCityLabelCount ?? 0,
+    ) > 0, null, { timeout: 30_000 });
+  }
   if (stage !== "browse") {
     await page.locator(`[data-qa-label-stage="${stage}"]`).click();
   }
@@ -939,7 +944,7 @@ async function checkCityYieldsToRoutePill(page, posture) {
   await page.route(/\/earth\/(?:cities|generated\/city-capitals\.[0-9a-f]+)\.json$/, (route) => route.fulfill({
     json: { cities: [
       { n: probeName, la: 36.0522, lo: -114.7437, p: 1_000_000, r: 1 },
-      { n: "Uncrowded city", la: 34.0522, lo: -130, p: 1_000_000, r: 1 },
+      { n: "Uncrowded city", la: 18, lo: -118.2437, p: 1_000_000, r: 1 },
     ] },
   }));
   await openLabelArbitration(page, posture, "browse", { probe: true });
@@ -956,7 +961,7 @@ async function checkCityYieldsToRoutePill(page, posture) {
   const restored = uncrowded.cityLabels?.find((city) => city.name === probeName);
   check(
     restored && crowded.routeLabels.some((label) => boxesOverlap(label.pillBox, restored.box)),
-    "the city must return at a position overlapping a previously visible pill when the route is cleared",
+    `the city must return at a position overlapping a previously visible pill when the route is cleared (city=${JSON.stringify(restored?.box)}, pills=${JSON.stringify(crowded.routeLabels.map((label) => label.pillBox))})`,
   );
 }
 
