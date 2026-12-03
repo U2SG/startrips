@@ -10,17 +10,8 @@ import {
   type AccountPasswordEnrollmentErrorCode,
 } from "../account-identities/password-enrollment";
 import { getAuthoritativeSession } from "../authorization/authoritative-session";
-import { serverConfig } from "../config";
+import { sameOrigin, stringField } from "./account-request";
 import { readJsonObject } from "./json-body";
-
-function sameOrigin(request: Request): boolean {
-  return request.headers.get("origin") === serverConfig.appOrigin;
-}
-
-function stringField(body: Record<string, unknown>, key: string): string | null {
-  const value = body[key];
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
 
 function refusalStatus(
   code: AccountPasswordChangeErrorCode,

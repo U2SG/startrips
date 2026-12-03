@@ -15,24 +15,12 @@ import {
   sendInBackground,
   type EmailSender,
 } from "../email/email-sender";
+import { sameOrigin, stringField } from "./account-request";
 import { readJsonObject } from "./json-body";
 
 export type AccountEmailChangeRouteOptions = {
   emailSender?: EmailSender;
 };
-
-function sameOrigin(request: Request): boolean {
-  return request.headers.get("origin") === serverConfig.appOrigin;
-}
-
-async function requireSession(request: Request) {
-  return await getAuthoritativeSession(request.headers);
-}
-
-function stringField(body: Record<string, unknown>, key: string): string | null {
-  const value = body[key];
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
 
 function refusalStatus(error: AccountEmailChangeError): 400 | 403 | 404 | 409 {
   switch (error.code) {
@@ -105,7 +93,7 @@ export function createAccountEmailChangeRoutes(
   const emailSender = options.emailSender ?? createEmailSender(serverConfig);
 
   routes.get("/", async (context) => {
-    const session = await requireSession(context.req.raw);
+    const session = await getAuthoritativeSession(context.req.raw.headers);
     if (!session) return context.json({ error: "UNAUTHORIZED" }, 401);
     const change = await getAccountEmailChangeStatus(session.user.id);
     return context.json({ change });
@@ -115,7 +103,7 @@ export function createAccountEmailChangeRoutes(
     if (!sameOrigin(context.req.raw)) {
       return context.json({ error: "EMAIL_CHANGE_ORIGIN_REQUIRED" }, 403);
     }
-    const session = await requireSession(context.req.raw);
+    const session = await getAuthoritativeSession(context.req.raw.headers);
     if (!session) return context.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(() => context.req.json());
     const proposedEmail = body && stringField(body, "newEmail");
@@ -163,7 +151,7 @@ export function createAccountEmailChangeRoutes(
     if (!sameOrigin(context.req.raw)) {
       return context.json({ error: "EMAIL_CHANGE_ORIGIN_REQUIRED" }, 403);
     }
-    const session = await requireSession(context.req.raw);
+    const session = await getAuthoritativeSession(context.req.raw.headers);
     if (!session) return context.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(() => context.req.json());
     const token = body && stringField(body, "token");
@@ -192,7 +180,7 @@ export function createAccountEmailChangeRoutes(
     if (!sameOrigin(context.req.raw)) {
       return context.json({ error: "EMAIL_CHANGE_ORIGIN_REQUIRED" }, 403);
     }
-    const session = await requireSession(context.req.raw);
+    const session = await getAuthoritativeSession(context.req.raw.headers);
     if (!session) return context.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(() => context.req.json());
     const token = body && stringField(body, "token");
@@ -221,7 +209,7 @@ export function createAccountEmailChangeRoutes(
     if (!sameOrigin(context.req.raw)) {
       return context.json({ error: "EMAIL_CHANGE_ORIGIN_REQUIRED" }, 403);
     }
-    const session = await requireSession(context.req.raw);
+    const session = await getAuthoritativeSession(context.req.raw.headers);
     if (!session) return context.json({ error: "UNAUTHORIZED" }, 401);
     try {
       const change = await cancelAccountEmailChange({

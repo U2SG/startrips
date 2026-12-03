@@ -44,6 +44,7 @@ Nodlik/StPageFlip#71.
 
 ## Evidence and acceptance
 
+- Current mobile Story navigation coverage runs through `qa:story-presentation-navigation` and `qa:mobile-classic-views` in GitHub Actions. The standalone `scripts/qa-story-sheet.mjs` probe has been retired.
 - `node scripts/qa-page-flip-lifecycle.mjs`: real installed library, normal and
   in-frame destruction. Baseline continued for 12/17 observed post-destroy
   frames; patched results are zero/zero. No global animation API is replaced.

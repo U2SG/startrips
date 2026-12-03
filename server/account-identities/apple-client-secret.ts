@@ -1,5 +1,6 @@
 import { createPrivateKey, sign } from "node:crypto";
 import type { ServerConfig } from "../config";
+import { base64url } from "./identity-secrets";
 
 /**
  * #350: the Apple half of a deployment credential that expires.
@@ -39,10 +40,6 @@ export type AppleSigningCredential = {
   keyId: string;
   privateKey: string;
 };
-
-function base64url(value: string | Buffer): string {
-  return Buffer.from(value).toString("base64url");
-}
 
 /**
  * Mint one client-secret JWT.

@@ -4,8 +4,8 @@ import { defineConfig, type ResolvedConfig } from "vite";
 
 const apiTarget = process.env.API_DEV_TARGET ?? "http://127.0.0.1:8787";
 
-// Fixtures in public/ that only the dev server, the legacy archive shell and
-// browser QA load. They stay in public/ so `pnpm dev` and scripts reading them
+// Fixtures in public/ that only development previews and browser QA load.
+// They stay in public/ so `pnpm dev` and scripts reading them
 // from disk keep working; a production build removes them from its output.
 // A QA lane that serves a production build with `vite preview` and needs them
 // sets STARTRIPS_KEEP_DEV_STATIC=1.
@@ -44,7 +44,7 @@ export default defineConfig({
     name: "production-entry-boundary",
     apply: "build",
     generateBundle(_options, bundle) {
-      const developmentOnly = /\/src\/(?:App\.tsx|data\/archiveRecords\.ts|preview\/[^/]+\.(?:ts|tsx)|reveal\/CoverRevealQaPreview\.tsx|styles\/(?:legacy-shell|archive-shell|artwork-browser|personal-artifact|personal-gallery)\.css)$/;
+      const developmentOnly = /\/src\/(?:preview\/[^/]+\.(?:ts|tsx)|reveal\/CoverRevealQaPreview\.tsx)$/;
       const included = new Set<string>();
       for (const output of Object.values(bundle)) {
         if (output.type !== "chunk") continue;

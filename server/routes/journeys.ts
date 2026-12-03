@@ -19,7 +19,7 @@ import {
 import { markAutoRoutePriority } from "../routing/auto-route-status";
 import { deleteJourneyWithStorage } from "../services/delete-journey";
 import { isPersistedCalendarDate } from "../../src/journey/calendarDate";
-import { readJsonObject } from "./json-body";
+import { coordinateValue, readJsonObject } from "./json-body";
 
 const MAX_ROUTE_POINTS = 64;
 const MAX_ROUTE_POINT_NOTE_LENGTH = 2000;
@@ -46,21 +46,6 @@ type JourneyInput = {
   revision?: unknown;
   routePoints?: unknown;
 };
-
-function coordinateValue(value: unknown, minimum: number, maximum: number) {
-  if (
-    (typeof value !== "number" && typeof value !== "string")
-    || (typeof value === "string" && !value.trim())
-  ) {
-    return null;
-  }
-  const coordinate = Number(value);
-  return Number.isFinite(coordinate)
-    && coordinate >= minimum
-    && coordinate <= maximum
-    ? coordinate
-    : null;
-}
 
 const ROUTE_POINT_BATCH_OPERATION_PATTERN = /^[A-Za-z0-9._:-]{1,120}$/;
 const MAX_ROUTE_POINT_BATCH_ATTACHMENTS = 1_000;
