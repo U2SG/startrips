@@ -39,7 +39,7 @@
 
 在仓库根目录运行 `node --test scripts/ci-ios-scope.node-test.mjs` 可以快速验证分流。纯 iOS 改动由一台 iPhone 模拟器依次跑媒体包和 App 的测试。浏览器 QA、Web core 和 keepsake runner 会跳过。修改共享的网页组件时按受影响的范围选测试；修改测试分流规则本身需要跑对应保护检查。
 
-需要在 Apple runner 复现时，从仓库根目录运行 `bash mobile/ios/ci-test.sh`。在 Xcode 中可分别运行 StartripsMedia 包的 XCTest，或 Startrips scheme 的 App 单测和界面测试。CI 的 `.xcresult` 放在 `artifacts/ios/`，包含断言、截图和失败时的控件层级。重复手动运行脚本前将上一轮同名结果移出该目录，以保留两次证据。
+需要在 Apple runner 复现时，从仓库根目录运行 `bash mobile/ios/ci-test.sh`。在 Xcode 中打开 `mobile/ios/Startrips.xcworkspace`，用 Startrips scheme 的 test plan 运行包单测、App 单测和界面测试。CI 的 `.xcresult` 放在 `artifacts/ios/`，包含断言、截图和失败时的控件层级。重复手动运行脚本前将上一轮同名结果移出该目录，以保留两次证据。
 
 | 需要验证的改动 | 验证入口 |
 | --- | --- |

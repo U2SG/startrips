@@ -89,6 +89,7 @@ jobs:
       soc_client_only: ${{ steps.final-plan.outputs.soc_client_only }}
       source_sha: ${{ steps.final-plan.outputs.source_sha }}
       ios: ${{ steps.scope.outputs.native }}
+      ios_ui: ${{ steps.scope.outputs.ios_ui }}
       web: ${{ steps.scope.outputs.web }}
       mode: ${{ steps.scope.outputs.mode }}
       browser_matrix: ${{ steps.scope.outputs.matrix }}
@@ -564,8 +565,7 @@ jobs:
     needs: quick-checks
     if: needs.quick-checks.outputs.ledger_only_final != 'true' && needs.quick-checks.outputs.soc_client_only != 'true' && needs.quick-checks.outputs.ios == 'true'
     runs-on: macos-15
-    # One fresh-process retry is bounded per test in mobile/ios/ci-test.sh; a
-    # clean run takes 18-40 min, so one flaky retry must still fit.
+    # Keep room for a fresh-process retry on XCUITest runs.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -583,8 +583,28 @@ jobs:
         run: |
           pnpm exec tsc -p mobile/ios/Scene/tsconfig.json
           pnpm exec vitest run mobile/ios/Scene --maxWorkers=1
-      - name: Build and run XCTest and one simulator XCUITest
+      - name: Identify the native build toolchain
+        id: xcode
         shell: bash
+        run: |
+          version="$(xcodebuild -version | tr '\n' '-')$(xcrun --sdk iphonesimulator --show-sdk-build-version)-$(sw_vers -buildVersion)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Restore native build products and SwiftPM sources
+        uses: actions/cache@v6
+        with:
+          # ModuleCache.noindex and SDKStatCaches.noindex were unsafe to restore
+          # across hosted runners even with the same Xcode build (#781).
+          path: |
+            ${{ runner.temp }}/startrips-derived-data/Build
+            ${{ runner.temp }}/startrips-source-packages
+          key: ios-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('mobile/ios/Startrips.xcodeproj/project.pbxproj', 'mobile/ios/**/*.xcscheme', 'mobile/ios/**/*.xcworkspacedata', 'mobile/ios/*.xctestplan', 'mobile/ios/**/Package.swift', 'mobile/ios/**/Package.resolved', 'pnpm-lock.yaml') }}-${{ github.event.pull_request.head.sha || github.sha }}
+          restore-keys: ios-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('mobile/ios/Startrips.xcodeproj/project.pbxproj', 'mobile/ios/**/*.xcscheme', 'mobile/ios/**/*.xcworkspacedata', 'mobile/ios/*.xctestplan', 'mobile/ios/**/Package.swift', 'mobile/ios/**/Package.resolved', 'pnpm-lock.yaml') }}-
+      - name: Build once and run scoped native tests
+        shell: bash
+        env:
+          IOS_DERIVED_DATA: ${{ runner.temp }}/startrips-derived-data
+          IOS_SOURCE_PACKAGES: ${{ runner.temp }}/startrips-source-packages
+          IOS_RUN_UI_TESTS: ${{ needs.quick-checks.outputs.ios_ui }}
         run: |
           mkdir -p artifacts/ios
           bash mobile/ios/ci-test.sh 2>&1 | tee artifacts/ios/ci-test.log
