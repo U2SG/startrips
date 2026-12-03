@@ -108,43 +108,38 @@ function openingCoverAsset(
 // is a recap candidate so a route point whose only media is a video keeps its
 // chapter; only the soundtrack is excluded, matching Full Playback's chapter
 // stream (`playbackMediaForPoint`).
-function runtimeVisualCandidates(journey: Journey): JourneyMediaAsset[] {
+function runtimeVisualCandidates(journey: Journey) {
   const firstRoutePointId = firstPlaybackChapterId(journey);
   const visualMedia = journey.media.filter(isVisualMediaAsset);
   const openingCoverId = openingCoverAsset(journey, visualMedia)?.id ?? null;
-  return visualMedia
-    .flatMap((asset) => {
-      if (asset.id === openingCoverId && firstRoutePointId) {
-        // Playback projection only: synthetic ordering is scoped to the
-        // projection; persisted ownership/sort order remain untouched.
-        return [{ ...asset, routePointId: firstRoutePointId, sortOrder: Number.MIN_SAFE_INTEGER }];
-      }
-      if (asset.routePointId !== null) return [asset];
-      if (firstRoutePointId) {
-        // Journey-scoped visual media is a valid presentation scope, but the live
-        // Playback step model only renders media inside route-point chapters.
-        // Project them into the first playable chapter for Quick Recap only.
-        return [{ ...asset, routePointId: firstRoutePointId }];
-      }
-      return [];
-    })
-    // Cover-first ordering applies only to a relocated cover. A cover left with
-    // its own route point must keep its natural source order, so it cannot be
-    // hoisted ahead of the chapters that precede it.
-    .sort((left, right) => {
-      if (left.id === openingCoverId && right.id !== openingCoverId) return -1;
-      if (right.id === openingCoverId && left.id !== openingCoverId) return 1;
-      return left.sortOrder - right.sortOrder || left.id.localeCompare(right.id);
-    });
+  const candidates = visualMedia.flatMap((asset) => {
+    if (asset.routePointId !== null && asset.id !== openingCoverId) return [asset];
+    if (firstRoutePointId) {
+      // The live Playback step model renders media inside route-point chapters.
+      // Project the opening cover and Journey-scoped media into the first chapter.
+      return [{ ...asset, routePointId: firstRoutePointId }];
+    }
+    return [];
+  });
+  return { candidates, openingCoverId };
 }
 
 export function quickRecapDigestsForJourney(journey: Journey): MediaDigestV1[] {
-  const candidates = runtimeVisualCandidates(journey);
+  const { candidates, openingCoverId } = runtimeVisualCandidates(journey);
   const chapterByAssetId = new Map<string, string>();
+  const openingCover = candidates.find((asset) => asset.id === openingCoverId);
+  const orderedCandidates = openingCover ? [openingCover] : [];
+  // Playback and Story share route-owner order inside each chapter. Assign
+  // digest indices in that order so the plan preserves it after selection.
   for (const [chapterId, media] of playbackMediaByChapter({ ...journey, media: candidates })) {
-    for (const asset of media) chapterByAssetId.set(asset.id, chapterId);
+    for (const asset of media) {
+      chapterByAssetId.set(asset.id, chapterId);
+      if (asset.id !== openingCoverId) orderedCandidates.push(asset);
+    }
   }
-  return candidates.map<MediaDigestV1>((asset, sourceIndex) => {
+  // Keep unplaced candidates available for the planner's eligibility check.
+  const unplacedCandidates = candidates.filter((asset) => !chapterByAssetId.has(asset.id) && asset.id !== openingCoverId);
+  return [...orderedCandidates, ...unplacedCandidates].map<MediaDigestV1>((asset, sourceIndex) => {
     const mediaType = visualMediaType(asset);
     const duplicateClusterId = asset.contentHashVerified === true
       ? asset.contentHash || undefined

@@ -53,10 +53,8 @@ it("keeps empty and video-only Stops, and projects each planned asset into playb
   }), options);
 });
 
-// Counterexample: two single-photo points, child anchored to the first Stop,
-// with upload sortOrder 10 (child) and 20 (Stop). Story plays Stop then child;
-// the Recap digest sourceIndex instead makes Recap play child then Stop.
-it.skip("preserves Story media order inside grouped Quick Recap chapters (PRs #612 #614 #616)", () => {
+// The child photo was uploaded first, but the Stop precedes it in the route.
+it("preserves Story media order inside grouped Quick Recap chapters (PRs #612 #614 #616)", () => {
   fc.assert(fc.property(fc.integer({ min: 1, max: 3 }), (childPhotos) => {
     const journey = trip([["image/jpeg"], Array<string>(childPhotos).fill("image/jpeg")]);
     journey.routePoints[1] = { ...journey.routePoints[1], isStop: false, stayAnchorRoutePointId: journey.routePoints[0].id };
@@ -64,5 +62,10 @@ it.skip("preserves Story media order inside grouped Quick Recap chapters (PRs #6
     if (!prepared) throw new Error("Expected a recap within budget");
     expect(prepared.plan.chapters.flatMap(({ items }) => items.map(({ assetId }) => assetId)))
       .toEqual(storySequenceForJourney(journey).map(({ asset }) => asset?.id));
+    const routeIds = [journey.routePoints[0].id];
+    expect(validateAutoEditPlanV1(prepared.plan, {
+      journeyId: journey.id, journeyRevision: String(journey.revision), routePointIds: routeIds,
+      digests: quickRecapDigestsForJourney(journey), routePointGeometry: quickRecapRouteGeometry(journey, routeIds),
+    }).errors).toEqual([]);
   }), { ...options, examples: [[1]] });
 });

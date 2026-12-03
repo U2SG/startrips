@@ -20,7 +20,7 @@ import { markAutoRoutePriority } from "../routing/auto-route-status";
 import { MAX_ROUTE_POINTS, parseRoutePointInput, UUID_PATTERN, validateRoutePoints } from "../routing/route-point-validation";
 import { deleteJourneyWithStorage } from "../services/delete-journey";
 import { isPersistedCalendarDate } from "../../src/journey/calendarDate";
-import { coordinateValue, readJsonObject } from "./json-body";
+import { readJsonObject } from "./json-body";
 
 const LIGHT_EFFECT_IDS = new Set(["rainbow", "aurora", "sunset", "nebula"]);
 export const JOURNEY_CACHE_CONTROL = "private, no-store, max-age=0";
