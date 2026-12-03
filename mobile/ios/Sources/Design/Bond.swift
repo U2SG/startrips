@@ -710,15 +710,36 @@ private enum BondPathBuilder {
         from start: CGPoint,
         to end: CGPoint
     ) {
-        guard radius > 1e-4, hypot(end.x - start.x, end.y - start.y) > 1e-4 else {
+        let r = Double(radius)
+        guard r > 1e-4, hypot(Double(end.x - start.x), Double(end.y - start.y)) > 1e-4 else {
             path.addLine(to: end)
             return
         }
-        let startAngle = Angle(radians: Double(atan2(start.y - center.y, start.x - center.x)))
-        let endAngle = Angle(radians: Double(atan2(end.y - center.y, end.x - center.x)))
-        // In SwiftUI's flipped y-down coordinate system, `clockwise: false` sweeps
-        // in the increasing-angle direction (visually clockwise).
-        path.addArc(center: center, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: false)
+        let r0x = Double(start.x - center.x)
+        let r0y = Double(start.y - center.y)
+        let r1x = Double(end.x - center.x)
+        let r1y = Double(end.y - center.y)
+        let len0 = hypot(r0x, r0y)
+        let len1 = hypot(r1x, r1y)
+        guard len0 > 1e-6, len1 > 1e-6 else {
+            path.addLine(to: end)
+            return
+        }
+        let u0x = r0x / len0, u0y = r0y / len0
+        let u1x = r1x / len1, u1y = r1y / len1
+        let delta = acos(BondMath.clamp(u0x * u1x + u0y * u1y, -1, 1))
+        guard delta > 1e-6 else {
+            path.addLine(to: end)
+            return
+        }
+        // Emit the exact cubic Bézier for a clockwise arc (delta <= pi/2) directly from
+        // `start` to `end` so CGPath never inserts a float32 connector micro-line before the arc.
+        let k = (4.0 / 3.0) * tan(delta / 4.0) * r
+        let t0x = -u0y, t0y = u0x
+        let t1x = -u1y, t1y = u1x
+        let c1 = CGPoint(x: Double(start.x) + k * t0x, y: Double(start.y) + k * t0y)
+        let c2 = CGPoint(x: Double(end.x) - k * t1x, y: Double(end.y) - k * t1y)
+        path.addCurve(to: end, control1: c1, control2: c2)
     }
 
     static func addCanonicalRoundedRect(
