@@ -39,13 +39,13 @@ struct DockRadiiConfig: Equatable, Sendable {
     var D: Double
     var s: Double
     var rInMax: Double
-    var rOutMax: Double
+    var rCorner: Double
 
-    init(D: Double, s: Double = Self.defaultSplit, rInMax: Double, rOutMax: Double) {
+    init(D: Double, s: Double = Self.defaultSplit, rInMax: Double, rCorner: Double) {
         self.D = D
         self.s = s
         self.rInMax = rInMax
-        self.rOutMax = rOutMax
+        self.rCorner = rCorner
     }
 }
 
@@ -76,12 +76,12 @@ struct BondConfig: Equatable, Sendable {
     var D: Double
     var s: Double
     var rInMax: Double
-    var rOutMax: Double
+    var rCorner: Double
     var gBond: Double
     var gBreak: Double
 
     var dockConfig: DockRadiiConfig {
-        DockRadiiConfig(D: D, s: s, rInMax: rInMax, rOutMax: rOutMax)
+        DockRadiiConfig(D: D, s: s, rInMax: rInMax, rCorner: rCorner)
     }
 
     var stateConfig: BondStateConfig {
@@ -103,7 +103,7 @@ struct BondConfig: Equatable, Sendable {
             D: hit * 0.8,
             s: DockRadiiConfig.defaultSplit,
             rInMax: effectiveRadius * 0.75,
-            rOutMax: effectiveRadius * 0.65,
+            rCorner: effectiveRadius,
             gBond: BondStateConfig.defaultBondGap,
             gBreak: hit * 0.55
         )
@@ -126,7 +126,7 @@ enum BondMath {
         return u * u * (3 - 2 * u)
     }
 
-    /// Compute concave inner fillet (`rIn`) and outer corner (`rOut`) radii.
+    /// Compute concave inner fillet (`rIn`) and convex facing corner (`rOut`) radii.
     /// Semantics match `computeDockRadii` in `src/motion/primitives/bond.ts`.
     static func computeDockRadii(d: Double, config: DockRadiiConfig) throws -> DockRadii {
         guard d.isFinite else { throw BondError.invalidDistance(d) }
@@ -139,15 +139,16 @@ enum BondMath {
         guard config.rInMax.isFinite, config.rInMax >= 0 else {
             throw BondError.invalidDockConfig("rInMax must be finite and >= 0 (got \(config.rInMax))")
         }
-        guard config.rOutMax.isFinite, config.rOutMax >= 0 else {
-            throw BondError.invalidDockConfig("rOutMax must be finite and >= 0 (got \(config.rOutMax))")
+        guard config.rCorner.isFinite, config.rCorner >= 0 else {
+            throw BondError.invalidDockConfig("rCorner must be finite and >= 0 (got \(config.rCorner))")
         }
 
         let t = clamp(d / config.D, 0, 1)
-        if t < config.s {
-            return DockRadii(rIn: config.rInMax * (1 - smoothstep(0, config.s, t)), rOut: 0)
-        }
-        return DockRadii(rIn: 0, rOut: config.rOutMax * smoothstep(config.s, 1, t))
+        let blend = smoothstep(0, config.s, t)
+        return DockRadii(
+            rIn: config.rInMax * (1 - blend),
+            rOut: config.rCorner * blend
+        )
     }
 
     /// Pixel-snapped contact overlap `ceil(1.8 * dpr) / dpr`.
@@ -354,8 +355,7 @@ struct BondShape: InsettableShape {
                 target: insetTarget,
                 axis: axis,
                 sourceRadius: Double(rA),
-                targetRadius: Double(rB),
-                dockRadii: effectiveDock
+                targetRadius: Double(rB)
             )
         }
 
@@ -419,9 +419,13 @@ struct BondShape: InsettableShape {
         }
         guard let base else { return nil }
         let inset = Double(amount)
+        guard inset != 0 else { return base }
+        let total = max(0, base.rIn) + max(0, base.rOut)
+        guard total > 0 else { return DockRadii(rIn: 0, rOut: 0) }
+        let scale = max(0, total - inset) / total
         return DockRadii(
-            rIn: base.rIn > 0 ? max(0, base.rIn - inset) : 0,
-            rOut: base.rOut > 0 ? max(0, base.rOut - inset) : 0
+            rIn: max(0, base.rIn) * scale,
+            rOut: max(0, base.rOut) * scale
         )
     }
 
@@ -1121,8 +1125,7 @@ private enum BondPathBuilder {
         target: CGRect,
         axis: BondAxis,
         sourceRadius: Double,
-        targetRadius: Double,
-        dockRadii: DockRadii?
+        targetRadius: Double
     ) -> Path {
         let dir: Int = axis == .x
             ? (target.midX >= source.midX ? 1 : -1)
@@ -1132,13 +1135,10 @@ private enum BondPathBuilder {
         let B = xform.rectToCanonical(target)
         let rAFar = BondMath.clamp(sourceRadius.isFinite ? sourceRadius : 0, 0, min(A.w, A.h) / 2)
         let rBFar = BondMath.clamp(targetRadius.isFinite ? targetRadius : 0, 0, min(B.w, B.h) / 2)
-        let rOut = max(0, (dockRadii?.rOut).flatMap { $0.isFinite ? $0 : nil } ?? 0)
-        let rAFace = dockRadii != nil ? (rAFar > 1e-4 ? BondMath.clamp(rOut, 0, min(A.w, A.h) / 2) : 0) : rAFar
-        let rBFace = dockRadii != nil ? (rBFar > 1e-4 ? BondMath.clamp(rOut, 0, min(B.w, B.h) / 2) : 0) : rBFar
 
         var path = Path()
-        addCanonicalRoundedRect(to: &path, rect: A, rLeft: rAFar, rRight: rAFace, xform: xform)
-        addCanonicalRoundedRect(to: &path, rect: B, rLeft: rBFace, rRight: rBFar, xform: xform)
+        addCanonicalRoundedRect(to: &path, rect: A, rLeft: rAFar, rRight: rAFar, xform: xform)
+        addCanonicalRoundedRect(to: &path, rect: B, rLeft: rBFar, rRight: rBFar, xform: xform)
         return path
     }
 
@@ -1163,11 +1163,11 @@ private enum BondPathBuilder {
 
         let rIn = max(0, (dockRadii?.rIn).flatMap { $0.isFinite ? $0 : nil } ?? 0)
         let rOut = max(0, (dockRadii?.rOut).flatMap { $0.isFinite ? $0 : nil } ?? 0)
-        // Because rIn * rOut == 0, `rIn + rOut` transitions continuously through 0 at t = s,
-        // keeping facing corners G1 tangent-continuous on both sides of the split.
+        // `rIn` and `rOut` cross-fade over `t in [0, s]`, so `rIn + rOut` transitions smoothly
+        // from `rInMax` (t = 0) to `rCorner` (t >= s) without ever collapsing to a sharp corner.
         let activeFacingRadius = rIn + rOut
-        let rAFace = dockRadii != nil ? (rAFar > 1e-4 ? BondMath.clamp(activeFacingRadius, 0, min(A.w, A.h) / 2) : 0) : rAFar
-        let rBFace = dockRadii != nil ? (rBFar > 1e-4 ? BondMath.clamp(activeFacingRadius, 0, min(B.w, B.h) / 2) : 0) : rBFar
+        let rAFace = dockRadii != nil ? (rAFar > 1e-4 ? BondMath.clamp(activeFacingRadius, 0, rAFar) : 0) : rAFar
+        let rBFace = dockRadii != nil ? (rBFar > 1e-4 ? BondMath.clamp(activeFacingRadius, 0, rBFar) : 0) : rBFar
 
         let vMin = max(A.v0, B.v0)
         let vMax = min(A.v1, B.v1)

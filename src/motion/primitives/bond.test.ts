@@ -215,15 +215,26 @@ describe("bond shared fixtures — dock radii (DOCK-01..06)", () => {
 
   for (const sweep of fixtures.dockRadii.sweepCases) {
     it(`${sweep.id}: ${sweep.description}`, () => {
-      let prevRIn = Number.POSITIVE_INFINITY;
-      let prevROut = Number.NEGATIVE_INFINITY;
-      for (let d = sweep.start; d <= sweep.end + 1e-9; d += sweep.step) {
+      const ds: number[] = [];
+      for (let d = sweep.start; d < sweep.end - 1e-9; d += sweep.step) {
+        ds.push(d);
+      }
+      ds.push(sweep.end);
+
+      let prevRIn: number | null = null;
+      let prevROut: number | null = null;
+      for (const d of ds) {
         const { rIn, rOut } = computeDockRadii(d, sweep.config);
         expect(Number.isFinite(rIn)).toBe(true);
         expect(Number.isFinite(rOut)).toBe(true);
-        expect(rIn).toBeLessThanOrEqual(prevRIn + fixtures.tolerances.radius);
-        expect(rOut).toBeGreaterThanOrEqual(prevROut - fixtures.tolerances.radius);
-        expect(Math.abs(rIn * rOut)).toBeLessThanOrEqual(fixtures.tolerances.radius);
+        if (prevRIn !== null && prevROut !== null) {
+          expect(rIn, `strictly decreasing rIn at d=${d}`).toBeLessThan(prevRIn);
+          expect(rOut, `strictly increasing rOut at d=${d}`).toBeGreaterThan(prevROut);
+        }
+        const normalizedSum = rIn / sweep.config.rInMax + rOut / sweep.config.rCorner;
+        expect(Math.abs(normalizedSum - 1), `cross-fade sum at d=${d}`).toBeLessThanOrEqual(
+          fixtures.tolerances.radius,
+        );
         prevRIn = rIn;
         prevROut = rOut;
       }
@@ -296,8 +307,8 @@ describe("bond shared fixtures — rOut facing corners, t=s continuity, and G1 t
   it(`${fixtures.pathCases.rOutVariation.id}: ${fixtures.pathCases.rOutVariation.description}`, () => {
     const c = fixtures.pathCases.rOutVariation;
     const progress = c.gap / c.gBreak;
-    const dockLow = computeDockRadii(c.gap, { D: c.D, s: c.s, rInMax: c.rInMax, rOutMax: c.rOutMaxLow });
-    const dockHigh = computeDockRadii(c.gap, { D: c.D, s: c.s, rInMax: c.rInMax, rOutMax: c.rOutMaxHigh });
+    const dockLow = computeDockRadii(c.gap, { D: c.D, s: c.s, rInMax: c.rInMax, rCorner: c.rCornerLow });
+    const dockHigh = computeDockRadii(c.gap, { D: c.D, s: c.s, rInMax: c.rInMax, rCorner: c.rCornerHigh });
 
     const pathLow = computeBondPath({
       source: c.source,
@@ -322,16 +333,16 @@ describe("bond shared fixtures — rOut facing corners, t=s continuity, and G1 t
     assertValidPath(pathHigh);
     expect(pathHigh).not.toBe(pathLow);
 
-    // rOutMax=0 leaves only the 4 far-corner arcs (r=22); rOutMax=28 adds 4 facing-corner arcs with r=rOut.
+    // rCorner=0 leaves only the 4 far-corner arcs (r=22); rCorner=22 restores all 4 facing-corner arcs at r=22.
     const arcsLow = parsePathSegments(pathLow).filter((seg): seg is Extract<ParsedSegment, { kind: "A" }> => seg.kind === "A");
     const arcsHigh = parsePathSegments(pathHigh).filter((seg): seg is Extract<ParsedSegment, { kind: "A" }> => seg.kind === "A");
     expect(arcsLow.length).toBe(4);
     expect(arcsHigh.length).toBe(8);
-    const facingArcs = arcsHigh.filter((arc) => arc.r < c.sourceRadius - 1);
-    expect(facingArcs.length).toBe(4);
-    for (const arc of facingArcs) {
+    for (const arc of arcsHigh) {
       expect(arc.r).toBeGreaterThanOrEqual(c.minFacingArcRadius);
     }
+    expect(pointInPolygon([c.cornerProbe.x, c.cornerProbe.y], flattenPathToPolygon(pathLow))).toBe(true);
+    expect(pointInPolygon([c.cornerProbe.x, c.cornerProbe.y], flattenPathToPolygon(pathHigh))).toBe(false);
   });
 
   it(`${fixtures.pathCases.splitContinuity.id}: ${fixtures.pathCases.splitContinuity.description}`, () => {
@@ -415,6 +426,98 @@ describe("bond shared fixtures — rOut facing corners, t=s continuity, and G1 t
     }
   });
 
+  for (const c of fixtures.pathCases.fullOutlineG1) {
+    it(`${c.id}: ${c.description}`, () => {
+      const sharpSourceVertices: Vec2[] = c.sourceRadius === 0
+        ? [
+          [c.source.x, c.source.y],
+          [c.source.x + c.source.width, c.source.y],
+          [c.source.x + c.source.width, c.source.y + c.source.height],
+          [c.source.x, c.source.y + c.source.height],
+        ]
+        : [];
+      const isSharpSourceVertex = (pt: Vec2): boolean =>
+        sharpSourceVertices.some(([vx, vy]) => Math.hypot(pt[0] - vx, pt[1] - vy) < 1e-2);
+
+      for (const gap of c.gaps) {
+        const target: BondRect = {
+          x: c.targetContact.x + gap,
+          y: c.targetContact.y,
+          width: c.targetContact.width,
+          height: c.targetContact.height,
+        };
+        const dock = computeDockRadii(gap, c.config);
+        expect(dock.rOut, `${c.id} dock.rOut > 0 at gap=${gap}`).toBeGreaterThan(0);
+
+        const pathData = computeBondPath({
+          source: c.source,
+          target,
+          axis: c.axis as BondAxis,
+          state: "bonded",
+          progress: gap / c.gBreak,
+          radii: { source: c.sourceRadius, target: c.targetRadius, dock },
+          dpr: c.dpr,
+        });
+        assertValidPath(pathData);
+        expect(pathData.match(/\bM\b/g)?.length).toBe(1);
+        expect(pathData.match(/\bZ\b/g)?.length).toBe(1);
+
+        const segments = parsePathSegments(pathData);
+        expect(segments.length).toBeGreaterThan(2);
+
+        // Check turning angle at EVERY segment join around the closed outline.
+        for (let idx = 0; idx < segments.length; idx += 1) {
+          const cur = segments[idx];
+          const next = segments[(idx + 1) % segments.length];
+          const joinPt: Vec2 = cur.kind === "C" ? cur.p3 : cur.p1;
+          if (cur.kind === "L" && next.kind === "L" && isSharpSourceVertex(joinPt)) {
+            continue;
+          }
+          const turn = angleDegrees(cur.endTangent, next.startTangent);
+          expect(turn, `${c.id} gap=${gap} join#${idx} (${cur.kind}->${next.kind})`).toBeLessThan(c.maxAngleDegrees);
+        }
+
+        // Verify the rendered facing convex corner arcs exist and have positive radius.
+        const cubicIndices = segments
+          .map((seg, idx) => (seg.kind === "C" ? idx : -1))
+          .filter((idx) => idx >= 0);
+        expect(cubicIndices).toHaveLength(2);
+
+        const facingArcs: Extract<ParsedSegment, { kind: "A" }>[] = [];
+        const findAdjacentArc = (startIdx: number, step: -1 | 1) => {
+          for (let offset = 1; offset <= 2; offset += 1) {
+            const seg = segments[(startIdx + step * offset + segments.length) % segments.length];
+            if (seg.kind === "A") return seg;
+            if (seg.kind !== "L") break;
+          }
+          return null;
+        };
+
+        const [topIdx, botIdx] = cubicIndices;
+        if (c.sourceRadius > 0) {
+          const srcTop = findAdjacentArc(topIdx, -1);
+          const srcBot = findAdjacentArc(botIdx, 1);
+          expect(srcTop, `${c.id} source top facing arc at gap=${gap}`).not.toBeNull();
+          expect(srcBot, `${c.id} source bottom facing arc at gap=${gap}`).not.toBeNull();
+          if (srcTop) facingArcs.push(srcTop);
+          if (srcBot) facingArcs.push(srcBot);
+        }
+        if (c.targetRadius > 0) {
+          const tgtTop = findAdjacentArc(topIdx, 1);
+          const tgtBot = findAdjacentArc(botIdx, -1);
+          expect(tgtTop, `${c.id} target top facing arc at gap=${gap}`).not.toBeNull();
+          expect(tgtBot, `${c.id} target bottom facing arc at gap=${gap}`).not.toBeNull();
+          if (tgtTop) facingArcs.push(tgtTop);
+          if (tgtBot) facingArcs.push(tgtBot);
+        }
+        expect(facingArcs).toHaveLength(c.expectedFacingArcCount);
+        for (const arc of facingArcs) {
+          expect(arc.r, `${c.id} facing convex corner radius > 0 at gap=${gap}`).toBeGreaterThan(0);
+        }
+      }
+    });
+  }
+
   it(`${fixtures.pathCases.degenerateEdgeContact.id}: ${fixtures.pathCases.degenerateEdgeContact.description}`, () => {
     const c = fixtures.pathCases.degenerateEdgeContact;
     const dock = computeDockRadii(c.gap, c.config);
@@ -460,7 +563,8 @@ describe("deriveBondConfig & computeBondGap", () => {
     expect(circle.gBreak).toBeGreaterThan(circle.gBond);
     expect(larger.D).toBeGreaterThan(circle.D);
     expect(larger.rInMax).toBeGreaterThan(circle.rInMax);
-    expect(larger.rOutMax).toBeGreaterThan(circle.rOutMax);
+    expect(circle.rCorner).toBe(22);
+    expect(larger.rCorner).toBe(28);
     expect(larger.gBreak).toBeGreaterThan(circle.gBreak);
   });
 
@@ -549,7 +653,7 @@ describe("computeBondPath", () => {
     // Negative overlap (-4px) on left edge with rInMax=0 must not fill bounding-box corners.
     const leftEdge: BondRect = { x: 0, y: 24, width: 24, height: 272 };
     const overlappingOrb: BondRect = { x: 20, y: 138, width: 44, height: 44 };
-    const zeroDock = computeDockRadii(0, { D: 35.2, s: 0.48, rInMax: 0, rOutMax: 14.3 });
+    const zeroDock = computeDockRadii(0, { D: 35.2, s: 0.48, rInMax: 0, rCorner: 22 });
     const leftPath = computeBondPath({
       source: leftEdge,
       target: overlappingOrb,

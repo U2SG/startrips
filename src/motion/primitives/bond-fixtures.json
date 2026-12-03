@@ -8,61 +8,61 @@
     "pointCases": [
       {
         "id": "DOCK-01",
-        "description": "At d=0, inner fillet is at maximum and outer corner is zero",
+        "description": "At d=0 (t=0), inner fillet is at rInMax and outer corner is zero",
         "d": 0,
-        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rCorner": 22 },
         "expected": { "rIn": 16.5, "rOut": 0 }
       },
       {
+        "id": "DOCK-01-mid",
+        "description": "Halfway to split (t=s/2=0.24), smoothstep is 0.5 so R_in and R_out cross-fade halfway",
+        "d": 8.448,
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rCorner": 22 },
+        "expected": { "rIn": 8.25, "rOut": 11 }
+      },
+      {
         "id": "DOCK-02",
-        "description": "At transition split t=s, both inner and outer radii are zero",
+        "description": "At transition split t=s, inner fillet reaches zero and outer corner reaches full rCorner",
         "d": 16.896,
-        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
-        "expected": { "rIn": 0, "rOut": 0 }
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rCorner": 22 },
+        "expected": { "rIn": 0, "rOut": 22 }
+      },
+      {
+        "id": "DOCK-03-past-split",
+        "description": "Past split (t=(s+1)/2=0.74), inner fillet stays zero and outer corner holds at rCorner",
+        "d": 26.048,
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rCorner": 22 },
+        "expected": { "rIn": 0, "rOut": 22 }
       },
       {
         "id": "DOCK-03-at-D",
-        "description": "At d=D, inner fillet is zero and outer corner reaches maximum",
+        "description": "At d=D, inner fillet stays zero and outer corner holds at rCorner",
         "d": 35.2,
-        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
-        "expected": { "rIn": 0, "rOut": 14.3 }
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rCorner": 22 },
+        "expected": { "rIn": 0, "rOut": 22 }
       },
       {
         "id": "DOCK-03-beyond-D",
-        "description": "For d>D, output clamps to R_in=0 and R_out=max",
+        "description": "For d>D, output clamps to R_in=0 and R_out=rCorner",
         "d": 80,
-        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
-        "expected": { "rIn": 0, "rOut": 14.3 }
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rCorner": 22 },
+        "expected": { "rIn": 0, "rOut": 22 }
       },
       {
         "id": "DOCK-04",
         "description": "Negative distance clamps to d=0",
         "d": -12,
-        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rCorner": 22 },
         "expected": { "rIn": 16.5, "rOut": 0 }
-      },
-      {
-        "id": "DOCK-01-mid-in",
-        "description": "Halfway through inner phase (t=s/2=0.24), smoothstep is 0.5",
-        "d": 8.448,
-        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
-        "expected": { "rIn": 8.25, "rOut": 0 }
-      },
-      {
-        "id": "DOCK-03-mid-out",
-        "description": "Halfway through outer phase (t=(s+1)/2=0.74), smoothstep is 0.5",
-        "d": 26.048,
-        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
-        "expected": { "rIn": 0, "rOut": 7.15 }
       }
     ],
     "sweepCases": [
       {
         "id": "DOCK-05",
-        "description": "0.5px sweep from -2 to D+2 is monotonic in both radii and satisfies R_in * R_out = 0",
-        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
-        "start": -2,
-        "end": 37.2,
+        "description": "0.5px sweep over [0, s*D] has strictly decreasing R_in, strictly increasing R_out, and R_in/rInMax + R_out/rCorner == 1",
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rCorner": 22 },
+        "start": 0,
+        "end": 16.896,
         "step": 0.5
       }
     ],
@@ -70,42 +70,42 @@
       {
         "id": "DOCK-06-D-zero",
         "d": 5,
-        "config": { "D": 0, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 }
+        "config": { "D": 0, "s": 0.48, "rInMax": 16.5, "rCorner": 22 }
       },
       {
         "id": "DOCK-06-D-neg",
         "d": 5,
-        "config": { "D": -10, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 }
+        "config": { "D": -10, "s": 0.48, "rInMax": 16.5, "rCorner": 22 }
       },
       {
         "id": "DOCK-06-s-zero",
         "d": 5,
-        "config": { "D": 35.2, "s": 0, "rInMax": 16.5, "rOutMax": 14.3 }
+        "config": { "D": 35.2, "s": 0, "rInMax": 16.5, "rCorner": 22 }
       },
       {
         "id": "DOCK-06-s-neg",
         "d": 5,
-        "config": { "D": 35.2, "s": -0.2, "rInMax": 16.5, "rOutMax": 14.3 }
+        "config": { "D": 35.2, "s": -0.2, "rInMax": 16.5, "rCorner": 22 }
       },
       {
         "id": "DOCK-06-s-one",
         "d": 5,
-        "config": { "D": 35.2, "s": 1, "rInMax": 16.5, "rOutMax": 14.3 }
+        "config": { "D": 35.2, "s": 1, "rInMax": 16.5, "rCorner": 22 }
       },
       {
         "id": "DOCK-06-s-gt-one",
         "d": 5,
-        "config": { "D": 35.2, "s": 1.2, "rInMax": 16.5, "rOutMax": 14.3 }
+        "config": { "D": 35.2, "s": 1.2, "rInMax": 16.5, "rCorner": 22 }
       },
       {
         "id": "DOCK-06-rIn-neg",
         "d": 5,
-        "config": { "D": 35.2, "s": 0.48, "rInMax": -1, "rOutMax": 14.3 }
+        "config": { "D": 35.2, "s": 0.48, "rInMax": -1, "rCorner": 22 }
       },
       {
-        "id": "DOCK-06-rOut-neg",
+        "id": "DOCK-06-rCorner-neg",
         "d": 5,
-        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": -1 }
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rCorner": -1 }
       }
     ]
   },
@@ -187,7 +187,7 @@
   "pathCases": {
     "rOutVariation": {
       "id": "PATH-ROUT-01",
-      "description": "Past the dock split (gap=20 > s*D), rOutMax=0 vs rOutMax=28 produces distinct facing-corner geometry",
+      "description": "Past the dock split (gap=20 > s*D), rCorner=0 vs rCorner=22 produces distinct facing-corner geometry",
       "source": { "x": 40, "y": 100, "width": 96, "height": 44 },
       "target": { "x": 156, "y": 100, "width": 44, "height": 44 },
       "axis": "x",
@@ -199,14 +199,14 @@
       "D": 35.2,
       "s": 0.48,
       "rInMax": 16.5,
-      "rOutMaxLow": 0,
-      "rOutMaxHigh": 28,
+      "rCornerLow": 0,
+      "rCornerHigh": 22,
       "cornerProbe": { "x": 135.8, "y": 100.2 },
-      "minFacingArcRadius": 1.5
+      "minFacingArcRadius": 21.5
     },
     "splitContinuity": {
       "id": "PATH-HANDOFF-01",
-      "description": "Sweeping gap across t=s (rIn -> 0 -> rOut) produces continuous neck endpoints and waist with no jump",
+      "description": "Sweeping gap across t=s produces continuous neck endpoints and waist with no jump",
       "source": { "x": 40, "y": 100, "width": 96, "height": 44 },
       "targetContact": { "x": 136, "y": 100, "width": 44, "height": 44 },
       "axis": "x",
@@ -214,7 +214,7 @@
       "sourceRadius": 22,
       "targetRadius": 22,
       "dpr": 2,
-      "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+      "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rCorner": 22 },
       "gaps": [16.5, 16.8, 16.896, 17.0, 17.3],
       "maxStepDelta": 1.0
     },
@@ -228,10 +228,42 @@
       "sourceRadius": 22,
       "targetRadius": 22,
       "dpr": 2,
-      "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+      "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rCorner": 22 },
       "gaps": [0, 2, 5, 10, 14, 16.5, 16.896, 17.5, 20, 22, 23.9],
       "maxAngleDegrees": 1.0
     },
+    "fullOutlineG1": [
+      {
+        "id": "PATH-OUTLINE-G1-PILL",
+        "description": "Pill lab geometry is G1 everywhere around the closed outline with positive facing convex corner radius over (0, gBreak)",
+        "source": { "x": 40, "y": 100, "width": 100, "height": 44 },
+        "targetContact": { "x": 140, "y": 100, "width": 44, "height": 44 },
+        "axis": "x",
+        "gBreak": 24.2,
+        "sourceRadius": 22,
+        "targetRadius": 22,
+        "dpr": 2,
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rCorner": 22 },
+        "gaps": [0.5, 2, 5, 8.448, 12, 16.5, 16.896, 17.5, 20, 22, 23.9],
+        "maxAngleDegrees": 1.0,
+        "expectedFacingArcCount": 4
+      },
+      {
+        "id": "PATH-OUTLINE-G1-EDGE",
+        "description": "Left-edge lab geometry is G1 everywhere outside the r=0 edge slab corners with positive orb facing convex corner radius over (0, gBreak)",
+        "source": { "x": 0, "y": 24, "width": 24, "height": 272 },
+        "targetContact": { "x": 24, "y": 138, "width": 44, "height": 44 },
+        "axis": "x",
+        "gBreak": 24.2,
+        "sourceRadius": 0,
+        "targetRadius": 22,
+        "dpr": 2,
+        "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rCorner": 22 },
+        "gaps": [0.5, 2, 5, 8.448, 12, 16.5, 16.896, 17.5, 20, 22, 23.9],
+        "maxAngleDegrees": 1.0,
+        "expectedFacingArcCount": 2
+      }
+    ],
     "degenerateEdgeContact": {
       "id": "PATH-DEGEN-01",
       "description": "Docked 24x272 left edge + 44px orb with rInMax=0 preserves true edge+orb union without filling bounding box",
@@ -243,7 +275,7 @@
       "sourceRadius": 0,
       "targetRadius": 22,
       "dpr": 2,
-      "config": { "D": 35.2, "s": 0.48, "rInMax": 0, "rOutMax": 14.3 },
+      "config": { "D": 35.2, "s": 0.48, "rInMax": 0, "rCorner": 22 },
       "expectedBounds": { "x": 0, "y": 24, "width": 68, "height": 272 },
       "maxArea": 8400,
       "insideProbes": [

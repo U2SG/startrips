@@ -6,14 +6,14 @@ export type BondAxis = "x" | "y";
 export type BondState = "approach" | "bonded" | "detached";
 
 export interface DockRadiiConfig {
-  /** Distance at which the outer corner reaches rOutMax. Must be > 0. */
+  /** Reference dock distance over which normalized separation t = clamp(d / D, 0, 1) is measured. Must be > 0. */
   D: number;
-  /** Transition split in (0, 1) where R_in reaches 0 and R_out begins. Defaults to 0.48. */
+  /** Transition split in (0, 1) where R_in reaches 0 and R_out reaches rCorner. Defaults to 0.48. */
   s?: number;
   /** Maximum concave inner fillet radius at d <= 0. Must be >= 0. */
   rInMax: number;
-  /** Maximum outer corner radius at d >= D. Must be >= 0. */
-  rOutMax: number;
+  /** Control's own facing corner radius reached at t >= s (e.g. 22 for a 44pt capsule). Must be >= 0. */
+  rCorner: number;
 }
 
 export interface DockRadii {
@@ -104,15 +104,16 @@ export function deriveBondConfig(geometry: ControlGeometry): BondConfig {
     D: geometry.hitSize * 0.8,
     s: DEFAULT_DOCK_SPLIT,
     rInMax: effectiveRadius * 0.75,
-    rOutMax: effectiveRadius * 0.65,
+    rCorner: effectiveRadius,
     gBond: DEFAULT_BOND_GAP,
     gBreak: geometry.hitSize * 0.55,
   };
 }
 
 /**
- * Compute concave inner fillet (`rIn`) and outer corner (`rOut`) radii from
- * separation distance `d`. Both radii are never simultaneously non-zero.
+ * Compute concave inner fillet (`rIn`) and convex facing corner (`rOut`) radii from
+ * separation distance `d`. Both cross-fade over `t in [0, s]` so facing corners
+ * remain rounded throughout the stretch and settle at `rCorner` for `t >= s`.
  */
 export function computeDockRadii(d: number, cfg: DockRadiiConfig): DockRadii {
   const s = cfg.s ?? DEFAULT_DOCK_SPLIT;
@@ -128,15 +129,16 @@ export function computeDockRadii(d: number, cfg: DockRadiiConfig): DockRadii {
   if (!Number.isFinite(cfg.rInMax) || cfg.rInMax < 0) {
     throw new RangeError(`Dock config rInMax must be a finite number >= 0 (got ${cfg.rInMax})`);
   }
-  if (!Number.isFinite(cfg.rOutMax) || cfg.rOutMax < 0) {
-    throw new RangeError(`Dock config rOutMax must be a finite number >= 0 (got ${cfg.rOutMax})`);
+  if (!Number.isFinite(cfg.rCorner) || cfg.rCorner < 0) {
+    throw new RangeError(`Dock config rCorner must be a finite number >= 0 (got ${cfg.rCorner})`);
   }
 
   const t = clamp(d / cfg.D, 0, 1);
-  if (t < s) {
-    return { rIn: cfg.rInMax * (1 - smoothstep(0, s, t)), rOut: 0 };
-  }
-  return { rIn: 0, rOut: cfg.rOutMax * smoothstep(s, 1, t) };
+  const blend = smoothstep(0, s, t);
+  return {
+    rIn: cfg.rInMax * (1 - blend),
+    rOut: cfg.rCorner * blend,
+  };
 }
 
 /**
@@ -837,8 +839,9 @@ function solveHalfNeckBottom(
  * Compute an SVG path string for two rects along a single axis:
  * - When `state === "bonded"`: ONE closed merged outline (source + G1 tangent-continuous
  *   cubic-Bézier neck + target) whose neck width strictly narrows with `progress` and
- *   whose facing corners transition smoothly through `rIn -> 0 -> rOut`.
- * - When `"approach"` or `"detached"`: two separate closed rounded-rect subpaths.
+ *   whose facing corners cross-fade smoothly from `rInMax` to `rCorner`.
+ * - When `"approach"` or `"detached"`: two separate closed rounded-rect subpaths matching
+ *   the original idle control shapes.
  */
 export function computeBondPath(input: BondPathInput): string {
   validateRect(input.source, "source");
@@ -863,25 +866,17 @@ export function computeBondPath(input: BondPathInput): string {
   const rOut = dock && Number.isFinite(dock.rOut) ? Math.max(0, dock.rOut) : 0;
 
   if (input.state !== "bonded") {
-    if (!dock) {
-      return `${roundedRectSubpath(input.source, rAFar)} ${roundedRectSubpath(input.target, rBFar)}`;
-    }
-    const rAFaceDetached = rAFar > 1e-4 ? clamp(rOut, 0, Math.min(A.w, A.h) / 2) : 0;
-    const rBFaceDetached = rBFar > 1e-4 ? clamp(rOut, 0, Math.min(B.w, B.h) / 2) : 0;
-    return [
-      canonicalRoundedRectSubpath(A, rAFar, rAFaceDetached, fromCanonical),
-      canonicalRoundedRectSubpath(B, rBFaceDetached, rBFar, fromCanonical),
-    ].join(" ");
+    return `${roundedRectSubpath(input.source, rAFar)} ${roundedRectSubpath(input.target, rBFar)}`;
   }
 
-  // Because rIn * rOut === 0, `rIn + rOut` smoothly shrinks from rInMax -> 0 at t = s
-  // and grows from 0 -> rOutMax past t = s, keeping facing corners tangent-continuous.
+  // `rIn` and `rOut` cross-fade over `t in [0, s]`, so `rIn + rOut` transitions smoothly
+  // from `rInMax` (t = 0) to `rCorner` (t >= s) without ever collapsing to a sharp corner.
   const activeFacingRadius = rIn + rOut;
   const rAFace = dock
-    ? (rAFar > 1e-4 ? clamp(activeFacingRadius, 0, Math.min(A.w, A.h) / 2) : 0)
+    ? (rAFar > 1e-4 ? clamp(activeFacingRadius, 0, rAFar) : 0)
     : rAFar;
   const rBFace = dock
-    ? (rBFar > 1e-4 ? clamp(activeFacingRadius, 0, Math.min(B.w, B.h) / 2) : 0)
+    ? (rBFar > 1e-4 ? clamp(activeFacingRadius, 0, rBFar) : 0)
     : rBFar;
 
   const vMin = Math.max(A.v0, B.v0);

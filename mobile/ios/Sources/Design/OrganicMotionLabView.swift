@@ -132,7 +132,7 @@ struct OrganicMotionLabView: View {
                 let geom = stageGeometry(in: proxy.size)
                 let gap = Double(offset)
                 let dock = (try? BondMath.computeDockRadii(d: gap, config: config.dockConfig))
-                    ?? DockRadii(rIn: 0, rOut: config.rOutMax)
+                    ?? DockRadii(rIn: 0, rOut: config.rCorner)
                 let renderBonded = reduceMotion ? (bonded && offset <= 0.5) : bonded
                 let renderProgress: CGFloat = reduceMotion ? 0 : progress
                 let currentTarget = targetRect(contact: geom.contactTarget, offset: offset)
@@ -363,7 +363,7 @@ struct OrganicMotionLabView: View {
 
     private var readoutSection: some View {
         let dock = (try? BondMath.computeDockRadii(d: Double(offset), config: config.dockConfig))
-            ?? DockRadii(rIn: 0, rOut: config.rOutMax)
+            ?? DockRadii(rIn: 0, rOut: config.rCorner)
         let overlap = (try? BondMath.computeContactOverlap(dpr: Double(max(1, displayScale)))) ?? 2
         let stateLabel: String = {
             if reduceMotion && bonded && offset > 0.5 { return BondState.detached.rawValue }
@@ -379,6 +379,7 @@ struct OrganicMotionLabView: View {
                 readoutRow("Progress (p)", String(format: "%.3f", reduceMotion ? 0 : Double(progress)))
                 readoutRow("Gap", String(format: "%.1f pt", Double(offset)))
                 readoutRow("R_in / R_out", String(format: "%.1f / %.1f pt", dock.rIn, dock.rOut))
+                readoutRow("R_corner", String(format: "%.1f pt", config.rCorner))
                 readoutRow("Overlap", String(format: "%.2f pt (@%.0fx)", overlap, Double(displayScale)))
                 readoutRow("Reduce Motion", reduceMotion ? "on" : "off")
             }
@@ -404,7 +405,6 @@ struct OrganicMotionLabView: View {
             sliderRow("D", value: $config.D, range: 12...72, step: 0.5, format: "%.1f pt")
             sliderRow("s", value: $config.s, range: 0.1...0.9, step: 0.02, format: "%.2f")
             sliderRow("R_in_max", value: $config.rInMax, range: 0...28, step: 0.5, format: "%.1f pt")
-            sliderRow("R_out_max", value: $config.rOutMax, range: 0...28, step: 0.5, format: "%.1f pt")
             sliderRow("gBreak", value: $config.gBreak, range: 8...56, step: 0.5, format: "%.1f pt")
 
             Toggle("0.2× slow-motion release", isOn: $slowMotion)

@@ -32,10 +32,10 @@ final class BondTests: XCTestCase {
             let D: Double
             let s: Double
             let rInMax: Double
-            let rOutMax: Double
+            let rCorner: Double
 
             var config: DockRadiiConfig {
-                DockRadiiConfig(D: D, s: s, rInMax: rInMax, rOutMax: rOutMax)
+                DockRadiiConfig(D: D, s: s, rInMax: rInMax, rCorner: rCorner)
             }
         }
 
@@ -115,8 +115,8 @@ final class BondTests: XCTestCase {
             let D: Double
             let s: Double
             let rInMax: Double
-            let rOutMaxLow: Double
-            let rOutMaxHigh: Double
+            let rCornerLow: Double
+            let rCornerHigh: Double
             let cornerProbe: PointJSON
             let minFacingArcRadius: Double
         }
@@ -151,6 +151,22 @@ final class BondTests: XCTestCase {
             let maxAngleDegrees: Double
         }
 
+        struct FullOutlineG1Case: Decodable {
+            let id: String
+            let description: String
+            let source: RectJSON
+            let targetContact: RectJSON
+            let axis: String
+            let gBreak: Double
+            let sourceRadius: Double
+            let targetRadius: Double
+            let dpr: Double
+            let config: DockConfigJSON
+            let gaps: [Double]
+            let maxAngleDegrees: Double
+            let expectedFacingArcCount: Int
+        }
+
         struct DegenerateEdgeContactCase: Decodable {
             let id: String
             let description: String
@@ -173,6 +189,7 @@ final class BondTests: XCTestCase {
             let rOutVariation: ROutVariationCase
             let splitContinuity: SplitContinuityCase
             let tangentContinuity: TangentContinuityCase
+            let fullOutlineG1: [FullOutlineG1Case]
             let degenerateEdgeContact: DegenerateEdgeContactCase
         }
 
@@ -207,19 +224,28 @@ final class BondTests: XCTestCase {
         }
 
         for sweep in fixtures.dockRadii.sweepCases {
-            var prevRIn = Double.infinity
-            var prevROut = -Double.infinity
+            var ds: [Double] = []
             var d = sweep.start
-            while d <= sweep.end + 1e-9 {
-                let result = try BondMath.computeDockRadii(d: d, config: sweep.config.config)
-                XCTAssertTrue(result.rIn.isFinite, "\(sweep.id) finite rIn at d=\(d)")
-                XCTAssertTrue(result.rOut.isFinite, "\(sweep.id) finite rOut at d=\(d)")
-                XCTAssertLessThanOrEqual(result.rIn, prevRIn + tol, "\(sweep.id) non-increasing rIn at d=\(d)")
-                XCTAssertGreaterThanOrEqual(result.rOut, prevROut - tol, "\(sweep.id) non-decreasing rOut at d=\(d)")
-                XCTAssertLessThanOrEqual(abs(result.rIn * result.rOut), tol, "\(sweep.id) R_in*R_out=0 at d=\(d)")
+            while d < sweep.end - 1e-9 {
+                ds.append(d)
+                d += sweep.step
+            }
+            ds.append(sweep.end)
+
+            var prevRIn: Double?
+            var prevROut: Double?
+            for sampleD in ds {
+                let result = try BondMath.computeDockRadii(d: sampleD, config: sweep.config.config)
+                XCTAssertTrue(result.rIn.isFinite, "\(sweep.id) finite rIn at d=\(sampleD)")
+                XCTAssertTrue(result.rOut.isFinite, "\(sweep.id) finite rOut at d=\(sampleD)")
+                if let prevIn = prevRIn, let prevOut = prevROut {
+                    XCTAssertLessThan(result.rIn, prevIn, "\(sweep.id) strictly decreasing rIn at d=\(sampleD)")
+                    XCTAssertGreaterThan(result.rOut, prevOut, "\(sweep.id) strictly increasing rOut at d=\(sampleD)")
+                }
+                let normalizedSum = result.rIn / sweep.config.rInMax + result.rOut / sweep.config.rCorner
+                XCTAssertEqual(normalizedSum, 1.0, accuracy: tol, "\(sweep.id) cross-fade sum == 1 at d=\(sampleD)")
                 prevRIn = result.rIn
                 prevROut = result.rOut
-                d += sweep.step
             }
         }
 
@@ -290,17 +316,17 @@ final class BondTests: XCTestCase {
         let fixtures = try loadSharedFixtures()
         let canvas = CGRect(x: 0, y: 0, width: 400, height: 400)
 
-        // PATH-ROUT-01: rOutMax=0 vs rOutMax=28 past split must alter facing corners and path.
+        // PATH-ROUT-01: rCorner=0 vs rCorner=22 past split must alter facing corners and path.
         let rOutCase = fixtures.pathCases.rOutVariation
         let axis = try XCTUnwrap(BondAxis(rawValue: rOutCase.axis))
         let progress = CGFloat(rOutCase.gap / rOutCase.gBreak)
         let dockLow = try BondMath.computeDockRadii(
             d: rOutCase.gap,
-            config: DockRadiiConfig(D: rOutCase.D, s: rOutCase.s, rInMax: rOutCase.rInMax, rOutMax: rOutCase.rOutMaxLow)
+            config: DockRadiiConfig(D: rOutCase.D, s: rOutCase.s, rInMax: rOutCase.rInMax, rCorner: rOutCase.rCornerLow)
         )
         let dockHigh = try BondMath.computeDockRadii(
             d: rOutCase.gap,
-            config: DockRadiiConfig(D: rOutCase.D, s: rOutCase.s, rInMax: rOutCase.rInMax, rOutMax: rOutCase.rOutMaxHigh)
+            config: DockRadiiConfig(D: rOutCase.D, s: rOutCase.s, rInMax: rOutCase.rInMax, rCorner: rOutCase.rCornerHigh)
         )
         XCTAssertGreaterThanOrEqual(dockHigh.rOut, rOutCase.minFacingArcRadius)
 
@@ -392,6 +418,98 @@ final class BondTests: XCTestCase {
             }
         }
 
+        // PATH-OUTLINE-G1-*: whole closed outline G1 everywhere with positive facing convex corner radius over (0, gBreak).
+        for outlineCase in fixtures.pathCases.fullOutlineG1 {
+            let outlineAxis = try XCTUnwrap(BondAxis(rawValue: outlineCase.axis))
+            let srcRect = outlineCase.source.cgRect
+            let sharpSourceVertices: [CGPoint] = outlineCase.sourceRadius == 0
+                ? [
+                    CGPoint(x: srcRect.minX, y: srcRect.minY),
+                    CGPoint(x: srcRect.maxX, y: srcRect.minY),
+                    CGPoint(x: srcRect.maxX, y: srcRect.maxY),
+                    CGPoint(x: srcRect.minX, y: srcRect.maxY),
+                ]
+                : []
+            func isSharpSourceVertex(_ pt: CGPoint) -> Bool {
+                sharpSourceVertices.contains { distance($0, pt) < 1e-2 }
+            }
+
+            for gap in outlineCase.gaps {
+                let target = outlineCase.targetContact.cgRect.offsetBy(dx: CGFloat(gap), dy: 0)
+                let dock = try BondMath.computeDockRadii(d: gap, config: outlineCase.config.config)
+                XCTAssertGreaterThan(dock.rOut, 0, "\(outlineCase.id) dock.rOut > 0 at gap=\(gap)")
+
+                let shape = BondShape(
+                    source: srcRect, target: target, axis: outlineAxis,
+                    bonded: true, progress: CGFloat(gap / outlineCase.gBreak),
+                    sourceRadius: CGFloat(outlineCase.sourceRadius), targetRadius: CGFloat(outlineCase.targetRadius),
+                    dockRadii: dock, displayScale: CGFloat(outlineCase.dpr)
+                )
+                let path = shape.path(in: canvas)
+                let inspection = inspect(path: path)
+                XCTAssertTrue(inspection.allFinite, "\(outlineCase.id) finite at gap=\(gap)")
+                XCTAssertEqual(inspection.closeCount, 1, "\(outlineCase.id) single closed outline at gap=\(gap)")
+
+                let neck = try XCTUnwrap(shape.neckGeometry(), "\(outlineCase.id) neck at gap=\(gap)")
+                let segments = extractTangentSegments(from: path)
+                XCTAssertGreaterThan(segments.count, 2, "\(outlineCase.id) segments at gap=\(gap)")
+
+                for idx in 0..<segments.count {
+                    let cur = segments[idx]
+                    let next = segments[(idx + 1) % segments.count]
+                    if cur.c1 == nil && next.c1 == nil && isSharpSourceVertex(cur.p3) {
+                        continue
+                    }
+                    let turn = angleDegrees(cur.endTangent, next.startTangent)
+                    XCTAssertLessThan(
+                        turn,
+                        outlineCase.maxAngleDegrees,
+                        "\(outlineCase.id) G1 turn at gap=\(gap) join#\(idx)"
+                    )
+                }
+
+                func matchNeckIndex(_ targetCubic: BondCubicSegment, label: String) throws -> Int {
+                    try XCTUnwrap(
+                        segments.firstIndex { seg in
+                            guard let c1 = seg.c1, let c2 = seg.c2 else { return false }
+                            return distance(seg.p0, targetCubic.p0) < 1e-3
+                                && distance(seg.p3, targetCubic.p3) < 1e-3
+                                && distance(c1, targetCubic.c1) < 1e-3
+                                && distance(c2, targetCubic.c2) < 1e-3
+                        },
+                        "\(outlineCase.id) locate \(label) neck cubic at gap=\(gap)"
+                    )
+                }
+
+                let topIdx = try matchNeckIndex(neck.top, label: "top")
+                let botIdx = try matchNeckIndex(neck.bottom, label: "bottom")
+
+                func findAdjacentArcRadius(from startIdx: Int, step: Int) -> Double? {
+                    for offset in 1...2 {
+                        let seg = segments[(startIdx + step * offset + segments.count) % segments.count]
+                        if seg.c1 != nil {
+                            return inferredArcRadius(for: seg)
+                        }
+                    }
+                    return nil
+                }
+
+                var facingRadii: [Double] = []
+                if outlineCase.sourceRadius > 0 {
+                    facingRadii.append(try XCTUnwrap(findAdjacentArcRadius(from: topIdx, step: -1), "\(outlineCase.id) source top facing arc at gap=\(gap)"))
+                    facingRadii.append(try XCTUnwrap(findAdjacentArcRadius(from: botIdx, step: 1), "\(outlineCase.id) source bottom facing arc at gap=\(gap)"))
+                }
+                if outlineCase.targetRadius > 0 {
+                    facingRadii.append(try XCTUnwrap(findAdjacentArcRadius(from: topIdx, step: 1), "\(outlineCase.id) target top facing arc at gap=\(gap)"))
+                    facingRadii.append(try XCTUnwrap(findAdjacentArcRadius(from: botIdx, step: -1), "\(outlineCase.id) target bottom facing arc at gap=\(gap)"))
+                }
+                XCTAssertEqual(facingRadii.count, outlineCase.expectedFacingArcCount, "\(outlineCase.id) facing arc count at gap=\(gap)")
+                for r in facingRadii {
+                    XCTAssertGreaterThan(r, 0, "\(outlineCase.id) facing convex corner radius > 0 at gap=\(gap)")
+                }
+            }
+        }
+
         // PATH-DEGEN-01: docked 24x272 left edge + 44px orb with rInMax=0 must preserve true edge+orb union.
         let degenCase = fixtures.pathCases.degenerateEdgeContact
         let degenAxis = try XCTUnwrap(BondAxis(rawValue: degenCase.axis))
@@ -447,7 +565,8 @@ final class BondTests: XCTestCase {
         XCTAssertGreaterThan(circle.gBreak, circle.gBond)
         XCTAssertGreaterThan(larger.D, circle.D)
         XCTAssertGreaterThan(larger.rInMax, circle.rInMax)
-        XCTAssertGreaterThan(larger.rOutMax, circle.rOutMax)
+        XCTAssertEqual(circle.rCorner, 22, accuracy: 1e-6)
+        XCTAssertEqual(larger.rCorner, 28, accuracy: 1e-6)
         XCTAssertGreaterThan(larger.gBreak, circle.gBreak)
     }
 
@@ -510,7 +629,7 @@ final class BondTests: XCTestCase {
         let canvas = CGRect(x: 0, y: 0, width: 400, height: 400)
         let zeroDock = try BondMath.computeDockRadii(
             d: 0,
-            config: DockRadiiConfig(D: 35.2, s: 0.48, rInMax: 0, rOutMax: 14.3)
+            config: DockRadiiConfig(D: 35.2, s: 0.48, rInMax: 0, rCorner: 22)
         )
 
         // Negative overlap (-4px) on left edge with rInMax=0.
@@ -574,6 +693,14 @@ final class BondTests: XCTestCase {
     private func angleDegrees(_ a: CGVector, _ b: CGVector) -> Double {
         let dot = min(1.0, max(-1.0, Double(a.dx * b.dx + a.dy * b.dy)))
         return acos(dot) * 180.0 / .pi
+    }
+
+    private func inferredArcRadius(for seg: TangentSegment) -> Double? {
+        guard seg.c1 != nil, seg.c2 != nil else { return nil }
+        let chord = distance(seg.p0, seg.p3)
+        let deltaRad = angleDegrees(seg.startTangent, seg.endTangent) * .pi / 180.0
+        guard chord > 1e-6, deltaRad > 1e-4 else { return nil }
+        return chord / (2.0 * sin(deltaRad / 2.0))
     }
 
     private func extractTangentSegments(from path: Path) -> [TangentSegment] {
