@@ -11,32 +11,72 @@ import {
   type BondRect,
 } from "./bond";
 
-/** Parse cubic Bézier segments (`C x1 y1 x2 y2 x3 y3`) together with their start point. */
-function extractCubicBeziers(pathData: string): Array<{
-  p0: [number, number];
-  p1: [number, number];
-  p2: [number, number];
-  p3: [number, number];
-}> {
+type Vec2 = [number, number];
+
+type ParsedSegment =
+  | { kind: "L"; p0: Vec2; p1: Vec2; startTangent: Vec2; endTangent: Vec2 }
+  | { kind: "A"; p0: Vec2; p1: Vec2; r: number; startTangent: Vec2; endTangent: Vec2 }
+  | { kind: "C"; p0: Vec2; p1: Vec2; p2: Vec2; p3: Vec2; startTangent: Vec2; endTangent: Vec2 };
+
+function normalize(dx: number, dy: number): Vec2 {
+  const len = Math.hypot(dx, dy);
+  if (len <= 1e-12) throw new Error("Degenerate zero-length tangent vector");
+  return [dx / len, dy / len];
+}
+
+function angleDegrees(a: Vec2, b: Vec2): number {
+  const dot = Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1]));
+  return (Math.acos(dot) * 180) / Math.PI;
+}
+
+/** Parse all non-degenerate boundary segments (`L`, `A`, `C`) with exact start/end unit tangents. */
+function parsePathSegments(pathData: string): ParsedSegment[] {
   const tokens = pathData.trim().split(/\s+/);
-  const cubics: Array<{
-    p0: [number, number];
-    p1: [number, number];
-    p2: [number, number];
-    p3: [number, number];
-  }> = [];
+  const segments: ParsedSegment[] = [];
   let cx = 0;
   let cy = 0;
   let i = 0;
+
   while (i < tokens.length) {
     const cmd = tokens[i++];
-    if (cmd === "M" || cmd === "L") {
+    if (cmd === "M") {
       cx = Number(tokens[i++]);
       cy = Number(tokens[i++]);
+    } else if (cmd === "L") {
+      const nx = Number(tokens[i++]);
+      const ny = Number(tokens[i++]);
+      if (Math.hypot(nx - cx, ny - cy) > 1e-6) {
+        const t = normalize(nx - cx, ny - cy);
+        segments.push({ kind: "L", p0: [cx, cy], p1: [nx, ny], startTangent: t, endTangent: t });
+      }
+      cx = nx;
+      cy = ny;
     } else if (cmd === "A") {
-      i += 5; // rx ry rot large sweep
-      cx = Number(tokens[i++]);
-      cy = Number(tokens[i++]);
+      const rx = Number(tokens[i++]);
+      const ry = Number(tokens[i++]);
+      i += 1; // x-axis-rotation (0)
+      const largeArc = Number(tokens[i++]);
+      const sweep = Number(tokens[i++]);
+      const nx = Number(tokens[i++]);
+      const ny = Number(tokens[i++]);
+      const d = Math.hypot(nx - cx, ny - cy);
+      if (d > 1e-6 && rx > 1e-6 && Math.abs(rx - ry) < 1e-4 && largeArc === 0) {
+        const mx = (cx + nx) / 2;
+        const my = (cy + ny) / 2;
+        const dx = nx - cx;
+        const dy = ny - cy;
+        const halfChord = d / 2;
+        const h = Math.sqrt(Math.max(0, rx * rx - halfChord * halfChord));
+        // In y-down screen coordinates, sweep=1 (clockwise) puts the center to the right of chord.
+        const sign = sweep === 1 ? 1 : -1;
+        const ox = mx + sign * (-dy / d) * h;
+        const oy = my + sign * (dx / d) * h;
+        const startTangent = normalize(-sign * (cy - oy), sign * (cx - ox));
+        const endTangent = normalize(-sign * (ny - oy), sign * (nx - ox));
+        segments.push({ kind: "A", p0: [cx, cy], p1: [nx, ny], r: rx, startTangent, endTangent });
+      }
+      cx = nx;
+      cy = ny;
     } else if (cmd === "C") {
       const x1 = Number(tokens[i++]);
       const y1 = Number(tokens[i++]);
@@ -44,7 +84,17 @@ function extractCubicBeziers(pathData: string): Array<{
       const y2 = Number(tokens[i++]);
       const x3 = Number(tokens[i++]);
       const y3 = Number(tokens[i++]);
-      cubics.push({ p0: [cx, cy], p1: [x1, y1], p2: [x2, y2], p3: [x3, y3] });
+      const startTangent = normalize(x1 - cx, y1 - cy);
+      const endTangent = normalize(x3 - x2, y3 - y2);
+      segments.push({
+        kind: "C",
+        p0: [cx, cy],
+        p1: [x1, y1],
+        p2: [x2, y2],
+        p3: [x3, y3],
+        startTangent,
+        endTangent,
+      });
       cx = x3;
       cy = y3;
     } else if (cmd === "Z") {
@@ -53,15 +103,14 @@ function extractCubicBeziers(pathData: string): Array<{
       throw new Error(`Unexpected SVG command: ${cmd}`);
     }
   }
-  return cubics;
+  return segments;
 }
 
-function evalCubicMid(seg: {
-  p0: [number, number];
-  p1: [number, number];
-  p2: [number, number];
-  p3: [number, number];
-}): [number, number] {
+function extractCubicBeziers(pathData: string) {
+  return parsePathSegments(pathData).filter((seg): seg is Extract<ParsedSegment, { kind: "C" }> => seg.kind === "C");
+}
+
+function evalCubicMid(seg: { p0: Vec2; p1: Vec2; p2: Vec2; p3: Vec2 }): Vec2 {
   return [
     0.125 * seg.p0[0] + 0.375 * seg.p1[0] + 0.375 * seg.p2[0] + 0.125 * seg.p3[0],
     0.125 * seg.p0[1] + 0.375 * seg.p1[1] + 0.375 * seg.p2[1] + 0.125 * seg.p3[1],
@@ -163,7 +212,7 @@ describe("bond shared fixtures — contact overlap", () => {
   });
 });
 
-describe("bond shared fixtures — rOut facing corners and t=s continuity", () => {
+describe("bond shared fixtures — rOut facing corners, t=s continuity, and G1 tangents", () => {
   it(`${fixtures.pathCases.rOutVariation.id}: ${fixtures.pathCases.rOutVariation.description}`, () => {
     const c = fixtures.pathCases.rOutVariation;
     const progress = c.gap / c.gBreak;
@@ -193,18 +242,22 @@ describe("bond shared fixtures — rOut facing corners and t=s continuity", () =
     assertValidPath(pathHigh);
     expect(pathHigh).not.toBe(pathLow);
 
-    const cubicsLow = extractCubicBeziers(pathLow);
-    const cubicsHigh = extractCubicBeziers(pathHigh);
-    expect(cubicsLow).toHaveLength(2);
-    expect(cubicsHigh).toHaveLength(2);
-    expect(Math.abs(cubicsHigh[0].p0[1] - cubicsLow[0].p0[1])).toBeGreaterThanOrEqual(c.minCornerShift);
-    expect(Math.abs(cubicsHigh[0].p3[1] - cubicsLow[0].p3[1])).toBeGreaterThanOrEqual(c.minCornerShift);
+    // rOutMax=0 leaves only the 4 far-corner arcs (r=22); rOutMax=28 adds 4 facing-corner arcs with r=rOut.
+    const arcsLow = parsePathSegments(pathLow).filter((seg): seg is Extract<ParsedSegment, { kind: "A" }> => seg.kind === "A");
+    const arcsHigh = parsePathSegments(pathHigh).filter((seg): seg is Extract<ParsedSegment, { kind: "A" }> => seg.kind === "A");
+    expect(arcsLow.length).toBe(4);
+    expect(arcsHigh.length).toBe(8);
+    const facingArcs = arcsHigh.filter((arc) => arc.r < c.sourceRadius - 1);
+    expect(facingArcs.length).toBe(4);
+    for (const arc of facingArcs) {
+      expect(arc.r).toBeGreaterThanOrEqual(c.minFacingArcRadius);
+    }
   });
 
   it(`${fixtures.pathCases.splitContinuity.id}: ${fixtures.pathCases.splitContinuity.description}`, () => {
     const c = fixtures.pathCases.splitContinuity;
-    let prevTop: ReturnType<typeof extractCubicBeziers>[number] | null = null;
-    let prevMid: [number, number] | null = null;
+    let prevTop: Extract<ParsedSegment, { kind: "C" }> | null = null;
+    let prevMid: Vec2 | null = null;
 
     for (const gap of c.gaps) {
       const target: BondRect = {
@@ -239,6 +292,46 @@ describe("bond shared fixtures — rOut facing corners and t=s continuity", () =
       }
       prevTop = top;
       prevMid = mid;
+    }
+  });
+
+  it(`${fixtures.pathCases.tangentContinuity.id}: ${fixtures.pathCases.tangentContinuity.description}`, () => {
+    const c = fixtures.pathCases.tangentContinuity;
+
+    for (const gap of c.gaps) {
+      const target: BondRect = {
+        x: c.targetContact.x + gap,
+        y: c.targetContact.y,
+        width: c.targetContact.width,
+        height: c.targetContact.height,
+      };
+      const dock = computeDockRadii(gap, c.config);
+      const pathData = computeBondPath({
+        source: c.source,
+        target,
+        axis: c.axis as BondAxis,
+        state: "bonded",
+        progress: gap / c.gBreak,
+        radii: { source: c.sourceRadius, target: c.targetRadius, dock },
+        dpr: c.dpr,
+      });
+      assertValidPath(pathData);
+
+      const segments = parsePathSegments(pathData);
+      const cubicIndices = segments
+        .map((seg, idx) => (seg.kind === "C" ? idx : -1))
+        .filter((idx) => idx >= 0);
+      expect(cubicIndices).toHaveLength(2);
+
+      for (const idx of cubicIndices) {
+        const prev = segments[(idx - 1 + segments.length) % segments.length];
+        const cubic = segments[idx];
+        const next = segments[(idx + 1) % segments.length];
+        const startAngle = angleDegrees(prev.endTangent, cubic.startTangent);
+        const endAngle = angleDegrees(cubic.endTangent, next.startTangent);
+        expect(startAngle, `gap=${gap} cubic#${idx} start tangent mismatch`).toBeLessThan(c.maxAngleDegrees);
+        expect(endAngle, `gap=${gap} cubic#${idx} end tangent mismatch`).toBeLessThan(c.maxAngleDegrees);
+      }
     }
   });
 });

@@ -10,6 +10,13 @@ final class BondTests: XCTestCase {
             let overlap: Double
         }
 
+        struct PointJSON: Decodable {
+            let x: Double
+            let y: Double
+
+            var cgPoint: CGPoint { CGPoint(x: x, y: y) }
+        }
+
         struct RectJSON: Decodable {
             let x: Double
             let y: Double
@@ -110,7 +117,8 @@ final class BondTests: XCTestCase {
             let rInMax: Double
             let rOutMaxLow: Double
             let rOutMaxHigh: Double
-            let minCornerShift: Double
+            let cornerProbe: PointJSON
+            let minFacingArcRadius: Double
         }
 
         struct SplitContinuityCase: Decodable {
@@ -128,9 +136,25 @@ final class BondTests: XCTestCase {
             let maxStepDelta: Double
         }
 
+        struct TangentContinuityCase: Decodable {
+            let id: String
+            let description: String
+            let source: RectJSON
+            let targetContact: RectJSON
+            let axis: String
+            let gBreak: Double
+            let sourceRadius: Double
+            let targetRadius: Double
+            let dpr: Double
+            let config: DockConfigJSON
+            let gaps: [Double]
+            let maxAngleDegrees: Double
+        }
+
         struct PathCasesSection: Decodable {
             let rOutVariation: ROutVariationCase
             let splitContinuity: SplitContinuityCase
+            let tangentContinuity: TangentContinuityCase
         }
 
         let tolerances: Tolerances
@@ -243,7 +267,7 @@ final class BondTests: XCTestCase {
         XCTAssertThrowsError(try BondMath.computeContactOverlap(dpr: .nan))
     }
 
-    func testSharedFixturesROutVariationAndSplitContinuity() throws {
+    func testSharedFixturesROutVariationSplitContinuityAndG1Tangents() throws {
         let fixtures = try loadSharedFixtures()
         let canvas = CGRect(x: 0, y: 0, width: 400, height: 400)
 
@@ -259,6 +283,7 @@ final class BondTests: XCTestCase {
             d: rOutCase.gap,
             config: DockRadiiConfig(D: rOutCase.D, s: rOutCase.s, rInMax: rOutCase.rInMax, rOutMax: rOutCase.rOutMaxHigh)
         )
+        XCTAssertGreaterThanOrEqual(dockHigh.rOut, rOutCase.minFacingArcRadius)
 
         let shapeLow = BondShape(
             source: rOutCase.source.cgRect, target: rOutCase.target.cgRect, axis: axis,
@@ -278,19 +303,9 @@ final class BondTests: XCTestCase {
         XCTAssertTrue(inspect(path: pathLow).allFinite)
         XCTAssertTrue(inspect(path: pathHigh).allFinite)
         XCTAssertNotEqual(pathLow.cgPath, pathHigh.cgPath, "\(rOutCase.id) paths must differ")
-
-        let neckLow = try XCTUnwrap(shapeLow.neckGeometry())
-        let neckHigh = try XCTUnwrap(shapeHigh.neckGeometry())
-        XCTAssertGreaterThanOrEqual(
-            abs(Double(neckHigh.top.p0.y - neckLow.top.p0.y)),
-            rOutCase.minCornerShift,
-            "\(rOutCase.id) source facing corner must respond to rOut"
-        )
-        XCTAssertGreaterThanOrEqual(
-            abs(Double(neckHigh.top.p3.y - neckLow.top.p3.y)),
-            rOutCase.minCornerShift,
-            "\(rOutCase.id) target facing corner must respond to rOut"
-        )
+        // Corner probe sits inside the sharp rOut=0 facing corner and outside the rounded rOut>0 arc.
+        XCTAssertTrue(pathLow.contains(rOutCase.cornerProbe.cgPoint), "\(rOutCase.id) sharp corner encloses probe")
+        XCTAssertFalse(pathHigh.contains(rOutCase.cornerProbe.cgPoint), "\(rOutCase.id) rounded rOut corner trims probe")
 
         // PATH-HANDOFF-01: rIn -> 0 -> rOut sweep across t=s has no jump.
         let contCase = fixtures.pathCases.splitContinuity
@@ -318,6 +333,44 @@ final class BondTests: XCTestCase {
                 XCTAssertLessThanOrEqual(dMid, contCase.maxStepDelta, "\(contCase.id) continuous midpoint at gap=\(gap)")
             }
             prevTop = top
+        }
+
+        // PATH-G1-01: all four neck endpoints match their attached boundary tangents within < 1 deg.
+        let g1Case = fixtures.pathCases.tangentContinuity
+        let g1Axis = try XCTUnwrap(BondAxis(rawValue: g1Case.axis))
+
+        for gap in g1Case.gaps {
+            let target = g1Case.targetContact.cgRect.offsetBy(dx: CGFloat(gap), dy: 0)
+            let dock = try BondMath.computeDockRadii(d: gap, config: g1Case.config.config)
+            let shape = BondShape(
+                source: g1Case.source.cgRect, target: target, axis: g1Axis,
+                bonded: true, progress: CGFloat(gap / g1Case.gBreak),
+                sourceRadius: CGFloat(g1Case.sourceRadius), targetRadius: CGFloat(g1Case.targetRadius),
+                dockRadii: dock, displayScale: CGFloat(g1Case.dpr)
+            )
+            let path = shape.path(in: canvas)
+            let neck = try XCTUnwrap(shape.neckGeometry(), "\(g1Case.id) neck at gap=\(gap)")
+            let segments = extractTangentSegments(from: path)
+
+            for (label, targetCubic) in [("top", neck.top), ("bottom", neck.bottom)] {
+                let matchIndex = try XCTUnwrap(
+                    segments.firstIndex { seg in
+                        guard let c1 = seg.c1, let c2 = seg.c2 else { return false }
+                        return distance(seg.p0, targetCubic.p0) < 1e-3
+                            && distance(seg.p3, targetCubic.p3) < 1e-3
+                            && distance(c1, targetCubic.c1) < 1e-3
+                            && distance(c2, targetCubic.c2) < 1e-3
+                    },
+                    "\(g1Case.id) locate \(label) neck cubic in rendered path at gap=\(gap)"
+                )
+                let prev = segments[(matchIndex - 1 + segments.count) % segments.count]
+                let cubic = segments[matchIndex]
+                let next = segments[(matchIndex + 1) % segments.count]
+                let startAngle = angleDegrees(prev.endTangent, cubic.startTangent)
+                let endAngle = angleDegrees(cubic.endTangent, next.startTangent)
+                XCTAssertLessThan(startAngle, g1Case.maxAngleDegrees, "\(g1Case.id) \(label) start angle at gap=\(gap)")
+                XCTAssertLessThan(endAngle, g1Case.maxAngleDegrees, "\(g1Case.id) \(label) end angle at gap=\(gap)")
+            }
         }
     }
 
@@ -392,6 +445,61 @@ final class BondTests: XCTestCase {
         var allFinite = true
         var closeCount = 0
         var curveCount = 0
+    }
+
+    private struct TangentSegment {
+        let p0: CGPoint
+        let c1: CGPoint?
+        let c2: CGPoint?
+        let p3: CGPoint
+        let startTangent: CGVector
+        let endTangent: CGVector
+    }
+
+    private func distance(_ a: CGPoint, _ b: CGPoint) -> Double {
+        hypot(Double(b.x - a.x), Double(b.y - a.y))
+    }
+
+    private func unitVector(dx: CGFloat, dy: CGFloat) -> CGVector? {
+        let len = hypot(Double(dx), Double(dy))
+        guard len > 1e-9 else { return nil }
+        return CGVector(dx: Double(dx) / len, dy: Double(dy) / len)
+    }
+
+    private func angleDegrees(_ a: CGVector, _ b: CGVector) -> Double {
+        let dot = min(1.0, max(-1.0, Double(a.dx * b.dx + a.dy * b.dy)))
+        return acos(dot) * 180.0 / .pi
+    }
+
+    private func extractTangentSegments(from path: Path) -> [TangentSegment] {
+        var result: [TangentSegment] = []
+        var current = CGPoint.zero
+        path.forEach { element in
+            switch element {
+            case .move(let to):
+                current = to
+            case .line(let to):
+                if let t = unitVector(dx: to.x - current.x, dy: to.y - current.y), distance(current, to) > 1e-6 {
+                    result.append(TangentSegment(p0: current, c1: nil, c2: nil, p3: to, startTangent: t, endTangent: t))
+                }
+                current = to
+            case .quadCurve(let to, let control):
+                if let t0 = unitVector(dx: control.x - current.x, dy: control.y - current.y),
+                   let t1 = unitVector(dx: to.x - control.x, dy: to.y - control.y) {
+                    result.append(TangentSegment(p0: current, c1: control, c2: control, p3: to, startTangent: t0, endTangent: t1))
+                }
+                current = to
+            case .curve(let to, let c1, let c2):
+                if let t0 = unitVector(dx: c1.x - current.x, dy: c1.y - current.y),
+                   let t1 = unitVector(dx: to.x - c2.x, dy: to.y - c2.y) {
+                    result.append(TangentSegment(p0: current, c1: c1, c2: c2, p3: to, startTangent: t0, endTangent: t1))
+                }
+                current = to
+            case .closeSubpath:
+                break
+            }
+        }
+        return result
     }
 
     private func inspect(path: Path) -> PathInspection {

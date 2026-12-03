@@ -226,7 +226,7 @@ export function computeBondGap(source: BondRect, target: BondRect, axis: BondAxi
 
 type Point = { u: number; v: number };
 type CanonicalRect = { u0: number; u1: number; v0: number; v1: number; w: number; h: number };
-type Attach = { u: number; v: number; tu: number; tv: number; onArc: boolean; insetOnEdge: number };
+type Attach = { u: number; v: number; tu: number; tv: number; onArc: boolean };
 
 function fmt(value: number): string {
   const normalized = Math.abs(value) < 1e-7 ? 0 : value;
@@ -320,44 +320,42 @@ function topAttachSource(rect: CanonicalRect, rFace: number, v: number): Attach 
   if (rFace > 1e-4 && v < rect.v0 + rFace - 1e-6) {
     const cosT = clamp(1 - (v - rect.v0) / rFace, 1e-4, 1 - 1e-6);
     const sinT = Math.sqrt(Math.max(1e-9, 1 - cosT * cosT));
-    return { u: rect.u1 - rFace + rFace * sinT, v, tu: cosT, tv: sinT, onArc: true, insetOnEdge: 0 };
+    return { u: rect.u1 - rFace + rFace * sinT, v, tu: cosT, tv: sinT, onArc: true };
   }
-  return { u: rect.u1, v, tu: 0, tv: 1, onArc: false, insetOnEdge: 0 };
+  return { u: rect.u1, v, tu: 0, tv: 1, onArc: false };
 }
 
 function topAttachTarget(rect: CanonicalRect, rFace: number, v: number): Attach {
   if (rFace > 1e-4 && v < rect.v0 + rFace - 1e-6) {
     const cosT = clamp(1 - (v - rect.v0) / rFace, 1e-4, 1 - 1e-6);
     const sinT = Math.sqrt(Math.max(1e-9, 1 - cosT * cosT));
-    return { u: rect.u0 + rFace - rFace * sinT, v, tu: cosT, tv: -sinT, onArc: true, insetOnEdge: 0 };
+    return { u: rect.u0 + rFace - rFace * sinT, v, tu: cosT, tv: -sinT, onArc: true };
   }
-  return { u: rect.u0, v, tu: 0, tv: -1, onArc: false, insetOnEdge: 0 };
+  return { u: rect.u0, v, tu: 0, tv: -1, onArc: false };
 }
 
 function bottomAttachTarget(rect: CanonicalRect, rFace: number, v: number): Attach {
   if (rFace > 1e-4 && v > rect.v1 - rFace + 1e-6) {
     const cosT = clamp(1 - (rect.v1 - v) / rFace, 1e-4, 1 - 1e-6);
     const sinT = Math.sqrt(Math.max(1e-9, 1 - cosT * cosT));
-    return { u: rect.u0 + rFace - rFace * sinT, v, tu: -cosT, tv: -sinT, onArc: true, insetOnEdge: 0 };
+    return { u: rect.u0 + rFace - rFace * sinT, v, tu: -cosT, tv: -sinT, onArc: true };
   }
-  return { u: rect.u0, v, tu: 0, tv: -1, onArc: false, insetOnEdge: 0 };
+  return { u: rect.u0, v, tu: 0, tv: -1, onArc: false };
 }
 
 function bottomAttachSource(rect: CanonicalRect, rFace: number, v: number): Attach {
   if (rFace > 1e-4 && v > rect.v1 - rFace + 1e-6) {
     const cosT = clamp(1 - (rect.v1 - v) / rFace, 1e-4, 1 - 1e-6);
     const sinT = Math.sqrt(Math.max(1e-9, 1 - cosT * cosT));
-    return { u: rect.u1 - rFace + rFace * sinT, v, tu: -cosT, tv: sinT, onArc: true, insetOnEdge: 0 };
+    return { u: rect.u1 - rFace + rFace * sinT, v, tu: -cosT, tv: sinT, onArc: true };
   }
-  return { u: rect.u1, v, tu: 0, tv: 1, onArc: false, insetOnEdge: 0 };
+  return { u: rect.u1, v, tu: 0, tv: 1, onArc: false };
 }
 
 function solveHalfNeckTop(
   source: CanonicalRect,
-  rAFar: number,
   rAFace: number,
   target: CanonicalRect,
-  rBFar: number,
   rBFace: number,
   vMin: number,
   cv: number,
@@ -371,42 +369,25 @@ function solveHalfNeckTop(
   const minBelowWaist = 0.12 * wHalf;
   const lambda = 0.24 + 0.52 * p;
 
-  const chooseSide = (rect: CanonicalRect, rFar: number, rFace: number, isSource: boolean): Attach => {
-    const evalAttach = (candidate: number) =>
-      isSource ? topAttachSource(rect, rFace, candidate) : topAttachTarget(rect, rFace, candidate);
-
+  const chooseInitialV = (rect: CanonicalRect, rFace: number): number => {
+    const loEdge = rect.v0 + Math.max(1e-3, rFace * 0.015);
+    const hiBound = Math.max(loEdge, vWaist - minBelowWaist);
+    const hullFloor = Math.max(loEdge, cv - maxReach);
+    const lo = Math.min(hullFloor, hiBound);
     // Tall source/target extending past the join span flares smoothly on its straight wall.
     if (rect.v0 + rFace < vMin - 0.5) {
-      const loEdge = rect.v0 + Math.max(1e-3, rFace * 0.015);
-      const hiBound = Math.max(loEdge, vWaist - minBelowWaist);
-      const hullFloor = Math.max(loEdge, cv - maxReach);
-      const lo = Math.min(hullFloor, hiBound);
       const availableFlare = Math.max(0, vMin - (rect.v0 + rFace));
       const wallFlare = Math.min(availableFlare, rIn * (1 - 0.5 * p) + overlap * (1 - p));
       const flared = vMin - wallFlare;
       const stretched = vMin + 0.65 * Math.max(0, vWaist - vMin);
-      const v = clamp(flared + (stretched - flared) * p, lo, hiBound);
-      return evalAttach(v);
+      return clamp(flared + (stretched - flared) * p, lo, hiBound);
     }
-
-    // Before the dock split (rOut == 0), concave rIn pulls the neck anchor onto the top edge
-    // and shrinks smoothly to the facing corner as rIn -> 0 at t = s.
-    if (rFace <= 1e-4) {
-      const inset = rIn > 1e-4 ? Math.min(rIn, Math.max(0, rect.w - rFar)) : 0;
-      const u = isSource ? rect.u1 - inset : rect.u0 + inset;
-      return { u, v: rect.v0, tu: 0, tv: isSource ? 1 : -1, onArc: false, insetOnEdge: inset };
-    }
-
-    // Past the dock split (or when dock is omitted), facing corner radius rFace shapes the
-    // corner and hands off continuously from v0 at rFace -> 0+.
-    const hiBound = Math.max(rect.v0, vWaist - minBelowWaist);
-    const desired = rect.v0 + Math.min(rFace, lambda * Math.max(0, vWaist - rect.v0));
-    const v = Math.min(desired, hiBound);
-    return evalAttach(v);
+    const raw = rect.v0 + lambda * Math.max(0, vWaist - rect.v0);
+    return clamp(raw, lo, hiBound);
   };
 
-  let a = chooseSide(source, rAFar, rAFace, true);
-  let b = chooseSide(target, rBFar, rBFace, false);
+  let a = topAttachSource(source, rAFace, chooseInitialV(source, rAFace));
+  let b = topAttachTarget(target, rBFace, chooseInitialV(target, rBFace));
 
   // Pull attachments slightly toward the outer top edge if rects overlap deeply so uA < uB.
   if (a.u >= b.u - 1e-3) {
@@ -450,25 +431,23 @@ function solveHalfNeckTop(
   du = b.u - a.u;
   if (du <= 1e-3) return null;
 
+  // Control handles lie strictly on the exact boundary tangent ray (arc or vertical wall),
+  // guaranteeing G1 tangent continuity at both endpoints while hitting v(0.5) = vWaist.
   const kA = (4 / 3) * Math.max(0, vWaist - a.v) / Math.max(1e-4, Math.abs(a.tv));
   const kB = (4 / 3) * Math.max(0, vWaist - b.v) / Math.max(1e-4, Math.abs(b.tv));
-  const pullA = a.insetOnEdge > 0 ? Math.min(0.45 * a.insetOnEdge, 0.48 * du) : kA * a.tu;
-  const pullB = b.insetOnEdge > 0 ? Math.min(0.45 * b.insetOnEdge, 0.48 * du) : kB * b.tu;
 
   return {
     a,
     b,
-    c1: { u: a.u + pullA, v: a.v + kA * a.tv },
-    c2: { u: b.u - pullB, v: b.v - kB * b.tv },
+    c1: { u: a.u + kA * a.tu, v: a.v + kA * a.tv },
+    c2: { u: b.u - kB * b.tu, v: b.v - kB * b.tv },
   };
 }
 
 function solveHalfNeckBottom(
   source: CanonicalRect,
-  rAFar: number,
   rAFace: number,
   target: CanonicalRect,
-  rBFar: number,
   rBFace: number,
   vMax: number,
   cv: number,
@@ -482,37 +461,24 @@ function solveHalfNeckBottom(
   const minAboveWaist = 0.12 * wHalf;
   const lambda = 0.24 + 0.52 * p;
 
-  const chooseSide = (rect: CanonicalRect, rFar: number, rFace: number, isSource: boolean): Attach => {
-    const evalAttach = (candidate: number) =>
-      isSource ? bottomAttachSource(rect, rFace, candidate) : bottomAttachTarget(rect, rFace, candidate);
-
+  const chooseInitialV = (rect: CanonicalRect, rFace: number): number => {
+    const hiEdge = rect.v1 - Math.max(1e-3, rFace * 0.015);
+    const loBound = Math.min(hiEdge, vWaist + minAboveWaist);
+    const hullCeil = Math.min(hiEdge, cv + maxReach);
+    const hi = Math.max(hullCeil, loBound);
     if (rect.v1 - rFace > vMax + 0.5) {
-      const hiEdge = rect.v1 - Math.max(1e-3, rFace * 0.015);
-      const loBound = Math.min(hiEdge, vWaist + minAboveWaist);
-      const hullCeil = Math.min(hiEdge, cv + maxReach);
-      const hi = Math.max(hullCeil, loBound);
       const availableFlare = Math.max(0, (rect.v1 - rFace) - vMax);
       const wallFlare = Math.min(availableFlare, rIn * (1 - 0.5 * p) + overlap * (1 - p));
       const flared = vMax + wallFlare;
       const stretched = vMax - 0.65 * Math.max(0, vMax - vWaist);
-      const v = clamp(flared + (stretched - flared) * p, loBound, hi);
-      return evalAttach(v);
+      return clamp(flared + (stretched - flared) * p, loBound, hi);
     }
-
-    if (rFace <= 1e-4) {
-      const inset = rIn > 1e-4 ? Math.min(rIn, Math.max(0, rect.w - rFar)) : 0;
-      const u = isSource ? rect.u1 - inset : rect.u0 + inset;
-      return { u, v: rect.v1, tu: 0, tv: isSource ? 1 : -1, onArc: false, insetOnEdge: inset };
-    }
-
-    const loBound = Math.min(rect.v1, vWaist + minAboveWaist);
-    const desired = rect.v1 - Math.min(rFace, lambda * Math.max(0, rect.v1 - vWaist));
-    const v = Math.max(desired, loBound);
-    return evalAttach(v);
+    const raw = rect.v1 - lambda * Math.max(0, rect.v1 - vWaist);
+    return clamp(raw, loBound, hi);
   };
 
-  let b = chooseSide(target, rBFar, rBFace, false);
-  let a = chooseSide(source, rAFar, rAFace, true);
+  let b = bottomAttachTarget(target, rBFace, chooseInitialV(target, rBFace));
+  let a = bottomAttachSource(source, rAFace, chooseInitialV(source, rAFace));
 
   if (a.u >= b.u - 1e-3) {
     if (a.onArc) a = bottomAttachSource(source, rAFace, source.v1 - Math.max(1e-3, rAFace * 0.02));
@@ -555,25 +521,23 @@ function solveHalfNeckBottom(
   if (du <= 1e-3) return null;
 
   // Clockwise along bottom neck: starts at b (target bottom-left) going left-up,
-  // ends at a (source bottom-right) going left-down.
+  // ends at a (source bottom-right) going left-down, strictly along boundary tangents.
   const kB = (4 / 3) * Math.max(0, b.v - vWaist) / Math.max(1e-4, Math.abs(b.tv));
   const kA = (4 / 3) * Math.max(0, a.v - vWaist) / Math.max(1e-4, Math.abs(a.tv));
-  const pullB = b.insetOnEdge > 0 ? Math.min(0.45 * b.insetOnEdge, 0.48 * du) : kB * Math.abs(b.tu);
-  const pullA = a.insetOnEdge > 0 ? Math.min(0.45 * a.insetOnEdge, 0.48 * du) : kA * Math.abs(a.tu);
 
   return {
     b,
     a,
-    c1: { u: b.u - pullB, v: b.v + kB * b.tv },
-    c2: { u: a.u + pullA, v: a.v - kA * a.tv },
+    c1: { u: b.u + kB * b.tu, v: b.v + kB * b.tv },
+    c2: { u: a.u - kA * a.tu, v: a.v - kA * a.tv },
   };
 }
 
 /**
  * Compute an SVG path string for two rects along a single axis:
- * - When `state === "bonded"`: ONE closed merged outline (source + tangent-continuous
+ * - When `state === "bonded"`: ONE closed merged outline (source + G1 tangent-continuous
  *   cubic-Bézier neck + target) whose neck width strictly narrows with `progress` and
- *   whose facing corners consume `radii.dock.rOut` past the dock split.
+ *   whose facing corners transition smoothly through `rIn -> 0 -> rOut`.
  * - When `"approach"` or `"detached"`: two separate closed rounded-rect subpaths.
  */
 export function computeBondPath(input: BondPathInput): string {
@@ -597,22 +561,28 @@ export function computeBondPath(input: BondPathInput): string {
   const dock = input.radii.dock;
   const rIn = dock && Number.isFinite(dock.rIn) ? Math.max(0, dock.rIn) : 0;
   const rOut = dock && Number.isFinite(dock.rOut) ? Math.max(0, dock.rOut) : 0;
-  const rAFace = dock
-    ? (rAFar > 1e-4 ? clamp(rOut, 0, Math.min(A.w, A.h) / 2) : 0)
-    : rAFar;
-  const rBFace = dock
-    ? (rBFar > 1e-4 ? clamp(rOut, 0, Math.min(B.w, B.h) / 2) : 0)
-    : rBFar;
 
   if (input.state !== "bonded") {
     if (!dock) {
       return `${roundedRectSubpath(input.source, rAFar)} ${roundedRectSubpath(input.target, rBFar)}`;
     }
+    const rAFaceDetached = rAFar > 1e-4 ? clamp(rOut, 0, Math.min(A.w, A.h) / 2) : 0;
+    const rBFaceDetached = rBFar > 1e-4 ? clamp(rOut, 0, Math.min(B.w, B.h) / 2) : 0;
     return [
-      canonicalRoundedRectSubpath(A, rAFar, rAFace, fromCanonical),
-      canonicalRoundedRectSubpath(B, rBFace, rBFar, fromCanonical),
+      canonicalRoundedRectSubpath(A, rAFar, rAFaceDetached, fromCanonical),
+      canonicalRoundedRectSubpath(B, rBFaceDetached, rBFar, fromCanonical),
     ].join(" ");
   }
+
+  // Because rIn * rOut === 0, `rIn + rOut` smoothly shrinks from rInMax -> 0 at t = s
+  // and grows from 0 -> rOutMax past t = s, keeping facing corners tangent-continuous.
+  const activeFacingRadius = rIn + rOut;
+  const rAFace = dock
+    ? (rAFar > 1e-4 ? clamp(activeFacingRadius, 0, Math.min(A.w, A.h) / 2) : 0)
+    : rAFar;
+  const rBFace = dock
+    ? (rBFar > 1e-4 ? clamp(activeFacingRadius, 0, Math.min(B.w, B.h) / 2) : 0)
+    : rBFar;
 
   const vMin = Math.max(A.v0, B.v0);
   const vMax = Math.min(A.v1, B.v1);
@@ -626,8 +596,8 @@ export function computeBondPath(input: BondPathInput): string {
   const rInBonus = 0.04 * H * clamp(rIn / Math.max(1e-3, H / 2), 0, 1);
   const wHalf = wMin + (wMax - wMin) * Math.pow(1 - p, 1.35) + rInBonus * (1 - p);
 
-  const top = solveHalfNeckTop(A, rAFar, rAFace, B, rBFar, rBFace, vMin, cv, wHalf, p, rIn, overlap);
-  const bottom = solveHalfNeckBottom(A, rAFar, rAFace, B, rBFar, rBFace, vMax, cv, wHalf, p, rIn, overlap);
+  const top = solveHalfNeckTop(A, rAFace, B, rBFace, vMin, cv, wHalf, p, rIn, overlap);
+  const bottom = solveHalfNeckBottom(A, rAFace, B, rBFace, vMax, cv, wHalf, p, rIn, overlap);
 
   // If the moving target is completely nested inside the source on the primary axis,
   // return a single clean merged bounding outline instead of a folded neck.
@@ -652,31 +622,25 @@ export function computeBondPath(input: BondPathInput): string {
 
   // 1. Start at source top-left far corner exit and walk clockwise along source top edge.
   parts.push(`M ${pt(A.u0 + rAFar, A.v0)}`);
+  parts.push(`L ${pt(A.u1 - rAFace, A.v0)}`);
 
-  // 2. Source top-right facing corner/wall/edge to top neck start.
-  if (top.a.insetOnEdge > 0) {
-    parts.push(`L ${pt(top.a.u, A.v0)}`);
+  // 2. Source top-right facing corner/wall to top neck start.
+  if (top.a.onArc) {
+    parts.push(arc(rAFace, top.a.u, top.a.v));
   } else {
-    parts.push(`L ${pt(A.u1 - rAFace, A.v0)}`);
-    if (top.a.onArc) {
-      parts.push(arc(rAFace, top.a.u, top.a.v));
-    } else {
-      if (rAFace > 1e-4) parts.push(arc(rAFace, A.u1, A.v0 + rAFace));
-      if (Math.abs(top.a.v - (A.v0 + rAFace)) > 1e-4) parts.push(`L ${pt(top.a.u, top.a.v)}`);
-    }
+    if (rAFace > 1e-4) parts.push(arc(rAFace, A.u1, A.v0 + rAFace));
+    if (Math.abs(top.a.v - (A.v0 + rAFace)) > 1e-4) parts.push(`L ${pt(top.a.u, top.a.v)}`);
   }
 
   // 3. Top neck cubic Bézier (source -> target).
   parts.push(`C ${pt(top.c1.u, top.c1.v)} ${pt(top.c2.u, top.c2.v)} ${pt(top.b.u, top.b.v)}`);
 
-  // 4. Target top-left facing edge/wall/corner to target top edge.
-  if (top.b.insetOnEdge === 0) {
-    if (top.b.onArc) {
-      parts.push(arc(rBFace, B.u0 + rBFace, B.v0));
-    } else {
-      if (Math.abs(top.b.v - (B.v0 + rBFace)) > 1e-4) parts.push(`L ${pt(B.u0, B.v0 + rBFace)}`);
-      if (rBFace > 1e-4) parts.push(arc(rBFace, B.u0 + rBFace, B.v0));
-    }
+  // 4. Target top-left facing wall/corner to target top edge.
+  if (top.b.onArc) {
+    parts.push(arc(rBFace, B.u0 + rBFace, B.v0));
+  } else {
+    if (Math.abs(top.b.v - (B.v0 + rBFace)) > 1e-4) parts.push(`L ${pt(B.u0, B.v0 + rBFace)}`);
+    if (rBFace > 1e-4) parts.push(arc(rBFace, B.u0 + rBFace, B.v0));
   }
 
   // 5. Target far perimeter (top -> right -> bottom).
@@ -684,31 +648,25 @@ export function computeBondPath(input: BondPathInput): string {
   if (rBFar > 1e-4) parts.push(arc(rBFar, B.u1, B.v0 + rBFar));
   parts.push(`L ${pt(B.u1, B.v1 - rBFar)}`);
   if (rBFar > 1e-4) parts.push(arc(rBFar, B.u1 - rBFar, B.v1));
+  parts.push(`L ${pt(B.u0 + rBFace, B.v1)}`);
 
-  // 6. Target bottom-left facing corner/wall/edge to bottom neck start.
-  if (bottom.b.insetOnEdge > 0) {
-    parts.push(`L ${pt(bottom.b.u, B.v1)}`);
+  // 6. Target bottom-left facing corner/wall to bottom neck start.
+  if (bottom.b.onArc) {
+    parts.push(arc(rBFace, bottom.b.u, bottom.b.v));
   } else {
-    parts.push(`L ${pt(B.u0 + rBFace, B.v1)}`);
-    if (bottom.b.onArc) {
-      parts.push(arc(rBFace, bottom.b.u, bottom.b.v));
-    } else {
-      if (rBFace > 1e-4) parts.push(arc(rBFace, B.u0, B.v1 - rBFace));
-      if (Math.abs(bottom.b.v - (B.v1 - rBFace)) > 1e-4) parts.push(`L ${pt(bottom.b.u, bottom.b.v)}`);
-    }
+    if (rBFace > 1e-4) parts.push(arc(rBFace, B.u0, B.v1 - rBFace));
+    if (Math.abs(bottom.b.v - (B.v1 - rBFace)) > 1e-4) parts.push(`L ${pt(bottom.b.u, bottom.b.v)}`);
   }
 
   // 7. Bottom neck cubic Bézier (target -> source).
   parts.push(`C ${pt(bottom.c1.u, bottom.c1.v)} ${pt(bottom.c2.u, bottom.c2.v)} ${pt(bottom.a.u, bottom.a.v)}`);
 
-  // 8. Source bottom-right facing edge/wall/corner back to source bottom edge.
-  if (bottom.a.insetOnEdge === 0) {
-    if (bottom.a.onArc) {
-      parts.push(arc(rAFace, A.u1 - rAFace, A.v1));
-    } else {
-      if (Math.abs(bottom.a.v - (A.v1 - rAFace)) > 1e-4) parts.push(`L ${pt(A.u1, A.v1 - rAFace)}`);
-      if (rAFace > 1e-4) parts.push(arc(rAFace, A.u1 - rAFace, A.v1));
-    }
+  // 8. Source bottom-right facing wall/corner back to source bottom edge.
+  if (bottom.a.onArc) {
+    parts.push(arc(rAFace, A.u1 - rAFace, A.v1));
+  } else {
+    if (Math.abs(bottom.a.v - (A.v1 - rAFace)) > 1e-4) parts.push(`L ${pt(A.u1, A.v1 - rAFace)}`);
+    if (rAFace > 1e-4) parts.push(arc(rAFace, A.u1 - rAFace, A.v1));
   }
 
   // 9. Source far perimeter (bottom -> left -> top-left) and close.

@@ -201,7 +201,8 @@
       "rInMax": 16.5,
       "rOutMaxLow": 0,
       "rOutMaxHigh": 28,
-      "minCornerShift": 1.5
+      "cornerProbe": { "x": 135.8, "y": 100.2 },
+      "minFacingArcRadius": 1.5
     },
     "splitContinuity": {
       "id": "PATH-HANDOFF-01",
@@ -216,6 +217,20 @@
       "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
       "gaps": [16.5, 16.8, 16.896, 17.0, 17.3],
       "maxStepDelta": 1.0
+    },
+    "tangentContinuity": {
+      "id": "PATH-G1-01",
+      "description": "Sweeping gap across [0, gBreak) on both sides of the dock split keeps angle < 1 deg at all four neck endpoints",
+      "source": { "x": 40, "y": 100, "width": 96, "height": 44 },
+      "targetContact": { "x": 136, "y": 100, "width": 44, "height": 44 },
+      "axis": "x",
+      "gBreak": 24.2,
+      "sourceRadius": 22,
+      "targetRadius": 22,
+      "dpr": 2,
+      "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+      "gaps": [0, 2, 5, 10, 14, 16.5, 16.896, 17.5, 20, 22, 23.9],
+      "maxAngleDegrees": 1.0
     }
   }
 }
