@@ -888,8 +888,9 @@ async function createQaPage(path, mediaUrl, {
     });
   });
   const pageUrl = new URL(path, origin);
-  // These cases hold just one signature until the user acts on another asset.
-  if (blockedReadAssetId) pageUrl.searchParams.set("qaMediaReads", "single");
+  // The held-read and synthetic video-clock fixtures control one asset
+  // independently. Other cases use the normal batched transport.
+  if (blockedReadAssetId || videoTimeline) pageUrl.searchParams.set("qaMediaReads", "single");
   await page.goto(pageUrl.href, { waitUntil: "domcontentloaded" });
   return { page, consoleErrors, pageErrors, releaseBlockedRead, readRequests };
 }

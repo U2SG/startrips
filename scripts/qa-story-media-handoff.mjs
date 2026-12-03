@@ -2161,7 +2161,9 @@ async function openManyMediaStory(session, { gates = [], byteGates = [], photos 
     entry.servedAt = Date.now();
     return route.fulfill({ response });
   });
-  await page.goto(`${origin}/?qaState=journey-story&qaMode=many-media`, { waitUntil: "domcontentloaded" });
+  const pageUrl = new URL("/?qaState=journey-story&qaMode=many-media", origin);
+  if (gates.length) pageUrl.searchParams.set("qaMediaReads", "single");
+  await page.goto(pageUrl.href, { waitUntil: "domcontentloaded" });
   await page.locator(".journey-story").waitFor({ state: "visible", timeout: 15_000 });
   return {
     reads, bytes,

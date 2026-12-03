@@ -2944,20 +2944,24 @@ async function verifyFinalAcceptanceMobileFlow() {
           body: JSON.stringify({ journeys: stateJourneys }),
         });
       });
+      const storyMediaRead = (assetId) => ({
+        url: assetId === "fa-soundtrack-1" ? tinyAudio : onePixelGif,
+        expiresAt: validFixtureExpiry,
+      });
+      await page.route("**/api/uploads/assets/read-urls", (route) => {
+        const { assetIds } = route.request().postDataJSON();
+        // Let the photo warm reads settle. Quick Recap makes its own
+        // soundtrack read, which remains gated until the scenario releases it.
+        const available = assetIds.filter((id) => id !== "fa-soundtrack-1" || !holdStorySoundtrackRead);
+        return route.fulfill({ json: { reads: Object.fromEntries(available.map((id) => [id, storyMediaRead(id)])) } });
+      });
       await page.route("**/api/uploads/assets/*/read-url", (route) => {
         const assetId = new URL(route.request().url()).pathname.split("/").at(-2);
         if (assetId === "fa-soundtrack-1" && holdStorySoundtrackRead) {
           heldStorySoundtrackRoutes.push(route);
           return;
         }
-        route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            url: assetId === "fa-soundtrack-1" ? tinyAudio : onePixelGif,
-            expiresAt: validFixtureExpiry,
-          }),
-        });
+        return route.fulfill({ json: storyMediaRead(assetId) });
       });
       await page.route("**/api/locations/search?*", (route) => route.fulfill({
         status: 200,
