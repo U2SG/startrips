@@ -8,6 +8,10 @@ on:
   pull_request:
     paths:
       - src/scene/**
+      - public/earth/cities.json
+      - public/earth/ne_*m_land.geojson
+      - scripts/build-earth-data.mjs
+      - vite.config.ts
       - src/preview/RouteQaPreview.tsx
       - src/preview/qaRoutes.ts
       - src/preview/qaEntry.tsx
