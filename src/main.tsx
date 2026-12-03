@@ -85,7 +85,10 @@ async function mountApp() {
   const previewRequested = import.meta.env.DEV && !localDemo && (
     sharedQa || (!shared && knownAppPath && Boolean(params.get("qaState")))
   );
-  const mediaMotionLab = previewRequested && params.get("qaState") === "media-motion-lab";
+  const standaloneLab = previewRequested && (
+    params.get("qaState") === "media-motion-lab"
+    || params.get("qaState") === "organic-motion-lab"
+  );
   const previews = import.meta.env.DEV && previewRequested
     ? await (await import("./preview/qaEntry")).resolveQaExperience(params, sharedQa)
     : null;
@@ -104,7 +107,7 @@ async function mountApp() {
               sharedQa ? previews?.LivingAtlasGlobeChromeQa : undefined
             }
           />
-        ) : mediaMotionLab ? <Experience /> : (
+        ) : standaloneLab ? <Experience /> : (
           <SessionEarthExperienceProvider>
             <AuthGateway>
               <Experience />

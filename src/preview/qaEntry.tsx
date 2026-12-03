@@ -35,6 +35,10 @@ export async function resolveQaExperience(
     const { MediaMotionLab } = await import("./MediaMotionLab");
     return { QaExperience: MediaMotionLab };
   }
+  if (qaState === "organic-motion-lab") {
+    const { OrganicMotionLab } = await import("./OrganicMotionLab");
+    return { QaExperience: OrganicMotionLab };
+  }
   // Keep legacy state ids and the existing unknown-state/live fallback. The
   // legacy QA command uses qaState=legacy-live to request the interactive App.
   return import("./LegacyQaPreview");
