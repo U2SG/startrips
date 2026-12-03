@@ -10,6 +10,17 @@ final class BondTests: XCTestCase {
             let overlap: Double
         }
 
+        struct RectJSON: Decodable {
+            let x: Double
+            let y: Double
+            let width: Double
+            let height: Double
+
+            var cgRect: CGRect {
+                CGRect(x: x, y: y, width: width, height: height)
+            }
+        }
+
         struct DockConfigJSON: Decodable {
             let D: Double
             let s: Double
@@ -83,10 +94,50 @@ final class BondTests: XCTestCase {
             let expectedDevicePixels: Int
         }
 
+        struct ROutVariationCase: Decodable {
+            let id: String
+            let description: String
+            let source: RectJSON
+            let target: RectJSON
+            let axis: String
+            let gap: Double
+            let gBreak: Double
+            let sourceRadius: Double
+            let targetRadius: Double
+            let dpr: Double
+            let D: Double
+            let s: Double
+            let rInMax: Double
+            let rOutMaxLow: Double
+            let rOutMaxHigh: Double
+            let minCornerShift: Double
+        }
+
+        struct SplitContinuityCase: Decodable {
+            let id: String
+            let description: String
+            let source: RectJSON
+            let targetContact: RectJSON
+            let axis: String
+            let gBreak: Double
+            let sourceRadius: Double
+            let targetRadius: Double
+            let dpr: Double
+            let config: DockConfigJSON
+            let gaps: [Double]
+            let maxStepDelta: Double
+        }
+
+        struct PathCasesSection: Decodable {
+            let rOutVariation: ROutVariationCase
+            let splitContinuity: SplitContinuityCase
+        }
+
         let tolerances: Tolerances
         let dockRadii: DockRadiiSection
         let stateSequences: [StateSequence]
         let overlap: [OverlapCase]
+        let pathCases: PathCasesSection
     }
 
     private func loadSharedFixtures() throws -> BondFixtures {
@@ -157,6 +208,25 @@ final class BondTests: XCTestCase {
         }
     }
 
+    func testStateMachineUpdateConfigPreservesHysteresis() throws {
+        var fsm = try BondStateMachine(config: BondStateConfig(gBond: 0, gBreak: 24))
+        XCTAssertEqual(try fsm.update(gap: 0).state, .bonded)
+        XCTAssertEqual(try fsm.update(gap: 14).state, .bonded)
+
+        try fsm.updateConfig(BondStateConfig(gBond: 0, gBreak: 28))
+        let stretched = try fsm.update(gap: 14)
+        XCTAssertEqual(stretched.state, .bonded)
+        XCTAssertEqual(stretched.progress, 0.5, accuracy: 1e-6)
+
+        try fsm.updateConfig(BondStateConfig(gBond: 0, gBreak: 12))
+        let broken = try fsm.update(gap: 14)
+        XCTAssertEqual(broken.state, .detached)
+        XCTAssertEqual(broken.progress, 0, accuracy: 1e-6)
+
+        try fsm.updateConfig(BondStateConfig(gBond: 0, gBreak: 32))
+        XCTAssertEqual(try fsm.update(gap: 10).state, .detached)
+    }
+
     func testSharedFixturesOverlap() throws {
         let fixtures = try loadSharedFixtures()
         let tol = fixtures.tolerances.overlap
@@ -171,6 +241,84 @@ final class BondTests: XCTestCase {
         XCTAssertThrowsError(try BondMath.computeContactOverlap(dpr: 0))
         XCTAssertThrowsError(try BondMath.computeContactOverlap(dpr: -1))
         XCTAssertThrowsError(try BondMath.computeContactOverlap(dpr: .nan))
+    }
+
+    func testSharedFixturesROutVariationAndSplitContinuity() throws {
+        let fixtures = try loadSharedFixtures()
+        let canvas = CGRect(x: 0, y: 0, width: 400, height: 400)
+
+        // PATH-ROUT-01: rOutMax=0 vs rOutMax=28 past split must alter facing corners and path.
+        let rOutCase = fixtures.pathCases.rOutVariation
+        let axis = try XCTUnwrap(BondAxis(rawValue: rOutCase.axis))
+        let progress = CGFloat(rOutCase.gap / rOutCase.gBreak)
+        let dockLow = try BondMath.computeDockRadii(
+            d: rOutCase.gap,
+            config: DockRadiiConfig(D: rOutCase.D, s: rOutCase.s, rInMax: rOutCase.rInMax, rOutMax: rOutCase.rOutMaxLow)
+        )
+        let dockHigh = try BondMath.computeDockRadii(
+            d: rOutCase.gap,
+            config: DockRadiiConfig(D: rOutCase.D, s: rOutCase.s, rInMax: rOutCase.rInMax, rOutMax: rOutCase.rOutMaxHigh)
+        )
+
+        let shapeLow = BondShape(
+            source: rOutCase.source.cgRect, target: rOutCase.target.cgRect, axis: axis,
+            bonded: true, progress: progress,
+            sourceRadius: CGFloat(rOutCase.sourceRadius), targetRadius: CGFloat(rOutCase.targetRadius),
+            dockRadii: dockLow, displayScale: CGFloat(rOutCase.dpr)
+        )
+        let shapeHigh = BondShape(
+            source: rOutCase.source.cgRect, target: rOutCase.target.cgRect, axis: axis,
+            bonded: true, progress: progress,
+            sourceRadius: CGFloat(rOutCase.sourceRadius), targetRadius: CGFloat(rOutCase.targetRadius),
+            dockRadii: dockHigh, displayScale: CGFloat(rOutCase.dpr)
+        )
+
+        let pathLow = shapeLow.path(in: canvas)
+        let pathHigh = shapeHigh.path(in: canvas)
+        XCTAssertTrue(inspect(path: pathLow).allFinite)
+        XCTAssertTrue(inspect(path: pathHigh).allFinite)
+        XCTAssertNotEqual(pathLow.cgPath, pathHigh.cgPath, "\(rOutCase.id) paths must differ")
+
+        let neckLow = try XCTUnwrap(shapeLow.neckGeometry())
+        let neckHigh = try XCTUnwrap(shapeHigh.neckGeometry())
+        XCTAssertGreaterThanOrEqual(
+            abs(Double(neckHigh.top.p0.y - neckLow.top.p0.y)),
+            rOutCase.minCornerShift,
+            "\(rOutCase.id) source facing corner must respond to rOut"
+        )
+        XCTAssertGreaterThanOrEqual(
+            abs(Double(neckHigh.top.p3.y - neckLow.top.p3.y)),
+            rOutCase.minCornerShift,
+            "\(rOutCase.id) target facing corner must respond to rOut"
+        )
+
+        // PATH-HANDOFF-01: rIn -> 0 -> rOut sweep across t=s has no jump.
+        let contCase = fixtures.pathCases.splitContinuity
+        let contAxis = try XCTUnwrap(BondAxis(rawValue: contCase.axis))
+        var prevTop: BondCubicSegment?
+
+        for gap in contCase.gaps {
+            let target = contCase.targetContact.cgRect.offsetBy(dx: CGFloat(gap), dy: 0)
+            let dock = try BondMath.computeDockRadii(d: gap, config: contCase.config.config)
+            let shape = BondShape(
+                source: contCase.source.cgRect, target: target, axis: contAxis,
+                bonded: true, progress: CGFloat(gap / contCase.gBreak),
+                sourceRadius: CGFloat(contCase.sourceRadius), targetRadius: CGFloat(contCase.targetRadius),
+                dockRadii: dock, displayScale: CGFloat(contCase.dpr)
+            )
+            let path = shape.path(in: canvas)
+            XCTAssertTrue(inspect(path: path).allFinite)
+            let top = try XCTUnwrap(shape.neckGeometry()).top
+            if let prev = prevTop {
+                let dp0 = hypot(Double(top.p0.x - prev.p0.x), Double(top.p0.y - prev.p0.y))
+                let dp3 = hypot(Double(top.p3.x - prev.p3.x), Double(top.p3.y - prev.p3.y))
+                let dMid = hypot(Double(top.midpoint.x - prev.midpoint.x), Double(top.midpoint.y - prev.midpoint.y))
+                XCTAssertLessThanOrEqual(dp0, contCase.maxStepDelta, "\(contCase.id) continuous p0 at gap=\(gap)")
+                XCTAssertLessThanOrEqual(dp3, contCase.maxStepDelta, "\(contCase.id) continuous p3 at gap=\(gap)")
+                XCTAssertLessThanOrEqual(dMid, contCase.maxStepDelta, "\(contCase.id) continuous midpoint at gap=\(gap)")
+            }
+            prevTop = top
+        }
     }
 
     func testConfigDerivedFromNightFlightGeometry() throws {

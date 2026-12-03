@@ -194,22 +194,32 @@ enum BondMath {
 
 /// Single-axis bond hysteresis state machine matching `createBondStateMachine` in TS.
 struct BondStateMachine: Equatable, Sendable {
-    let config: BondStateConfig
+    private(set) var config: BondStateConfig
     private(set) var state: BondState = .approach
     private(set) var progress: Double = 0
 
     init(config: BondStateConfig) throws {
+        try Self.validate(config)
+        self.config = config
+    }
+
+    private static func validate(_ config: BondStateConfig) throws {
         guard config.gBond.isFinite else {
             throw BondError.invalidStateConfig("gBond must be finite (got \(config.gBond))")
         }
         guard config.gBreak.isFinite, config.gBreak > 0, config.gBreak > config.gBond else {
             throw BondError.invalidStateConfig("gBreak must be finite, > 0, and > gBond (got \(config.gBreak))")
         }
-        self.config = config
     }
 
     var snapshot: BondSnapshot {
         BondSnapshot(state: state, progress: progress)
+    }
+
+    /// Update gBond/gBreak thresholds while preserving the current hysteresis state.
+    mutating func updateConfig(_ nextConfig: BondStateConfig) throws {
+        try Self.validate(nextConfig)
+        config = nextConfig
     }
 
     @discardableResult
@@ -274,6 +284,8 @@ struct BondShape: InsettableShape {
     var sourceRadius: CGFloat
     var targetRadius: CGFloat
     var dockRadii: DockRadii?
+    /// Optional dock config evaluated dynamically from `progress * travelSpan` during animation.
+    var dockConfig: DockRadiiConfig?
     var displayScale: CGFloat
     /// Optional travel span paired with `progress`: when set, `target` shifts from its
     /// contact position along `axis` by `progress * travelSpan` so animating `progress`
@@ -291,6 +303,7 @@ struct BondShape: InsettableShape {
         sourceRadius: CGFloat,
         targetRadius: CGFloat,
         dockRadii: DockRadii? = nil,
+        dockConfig: DockRadiiConfig? = nil,
         displayScale: CGFloat = 2,
         travelSpan: CGFloat? = nil,
         travelDirection: CGFloat = 1,
@@ -304,6 +317,7 @@ struct BondShape: InsettableShape {
         self.sourceRadius = sourceRadius
         self.targetRadius = targetRadius
         self.dockRadii = dockRadii
+        self.dockConfig = dockConfig
         self.displayScale = displayScale
         self.travelSpan = travelSpan
         self.travelDirection = travelDirection
@@ -327,6 +341,7 @@ struct BondShape: InsettableShape {
         let insetTarget = insetRect(resolvedTarget, by: insetAmount)
         let rA = max(0, sourceRadius - insetAmount)
         let rB = max(0, targetRadius - insetAmount)
+        let effectiveDock = resolvedDockRadii(insetBy: insetAmount)
 
         guard insetSource.width > 0, insetSource.height > 0,
               insetTarget.width > 0, insetTarget.height > 0 else {
@@ -334,10 +349,14 @@ struct BondShape: InsettableShape {
         }
 
         if !bonded {
-            var path = Path()
-            addRoundedRect(to: &path, rect: insetSource, radius: rA)
-            addRoundedRect(to: &path, rect: insetTarget, radius: rB)
-            return path
+            return BondPathBuilder.unbondedPath(
+                source: insetSource,
+                target: insetTarget,
+                axis: axis,
+                sourceRadius: Double(rA),
+                targetRadius: Double(rB),
+                dockRadii: effectiveDock
+            )
         }
 
         let safeScale = displayScale.isFinite && displayScale > 0 ? Double(displayScale) : 2.0
@@ -349,7 +368,7 @@ struct BondShape: InsettableShape {
             progress: Double(progress),
             sourceRadius: Double(rA),
             targetRadius: Double(rB),
-            dockRadii: dockRadii,
+            dockRadii: effectiveDock,
             overlap: overlap
         ).path
     }
@@ -362,6 +381,7 @@ struct BondShape: InsettableShape {
         let insetTarget = insetRect(resolvedTarget, by: insetAmount)
         let rA = max(0, sourceRadius - insetAmount)
         let rB = max(0, targetRadius - insetAmount)
+        let effectiveDock = resolvedDockRadii(insetBy: insetAmount)
         guard insetSource.width > 0, insetSource.height > 0,
               insetTarget.width > 0, insetTarget.height > 0 else {
             return nil
@@ -375,7 +395,7 @@ struct BondShape: InsettableShape {
             progress: Double(progress),
             sourceRadius: Double(rA),
             targetRadius: Double(rB),
-            dockRadii: dockRadii,
+            dockRadii: effectiveDock,
             overlap: overlap
         ).neck
     }
@@ -389,21 +409,25 @@ struct BondShape: InsettableShape {
         }
     }
 
+    private func resolvedDockRadii(insetBy amount: CGFloat) -> DockRadii? {
+        let base: DockRadii?
+        if let span = travelSpan, let cfg = dockConfig {
+            let d = Double(progress * span)
+            base = (try? BondMath.computeDockRadii(d: d, config: cfg)) ?? dockRadii
+        } else {
+            base = dockRadii
+        }
+        guard let base else { return nil }
+        let inset = Double(amount)
+        return DockRadii(rIn: base.rIn, rOut: max(0, base.rOut - inset))
+    }
+
     private func insetRect(_ rect: CGRect, by amount: CGFloat) -> CGRect {
         let maxDx = rect.width / 2
         let maxDy = rect.height / 2
         let dx = min(maxDx, amount)
         let dy = min(maxDy, amount)
         return rect.insetBy(dx: dx, dy: dy)
-    }
-
-    private func addRoundedRect(to path: inout Path, rect: CGRect, radius: CGFloat) {
-        let r = min(max(0, radius), min(rect.width, rect.height) / 2)
-        if r <= 1e-4 {
-            path.addRect(rect)
-        } else {
-            path.addRoundedRect(in: rect, cornerSize: CGSize(width: r, height: r), style: .circular)
-        }
     }
 }
 
@@ -455,6 +479,7 @@ private enum BondPathBuilder {
         let tu: Double
         let tv: Double
         let onArc: Bool
+        let insetOnEdge: Double
     }
 
     struct HalfNeck {
@@ -494,90 +519,100 @@ private enum BondPathBuilder {
         }
     }
 
-    static func topAttachSource(_ rect: CanonicalRect, r: Double, v: Double) -> Attach {
-        if r > 1e-4 && v < rect.v0 + r {
-            let cosT = BondMath.clamp(1 - (v - rect.v0) / r, 1e-4, 1 - 1e-6)
+    static func topAttachSource(_ rect: CanonicalRect, rFace: Double, v: Double) -> Attach {
+        if rFace > 1e-4 && v < rect.v0 + rFace - 1e-6 {
+            let cosT = BondMath.clamp(1 - (v - rect.v0) / rFace, 1e-4, 1 - 1e-6)
             let sinT = sqrt(max(1e-9, 1 - cosT * cosT))
-            return Attach(u: rect.u1 - r + r * sinT, v: v, tu: cosT, tv: sinT, onArc: true)
+            return Attach(u: rect.u1 - rFace + rFace * sinT, v: v, tu: cosT, tv: sinT, onArc: true, insetOnEdge: 0)
         }
-        return Attach(u: rect.u1, v: v, tu: 0, tv: 1, onArc: false)
+        return Attach(u: rect.u1, v: v, tu: 0, tv: 1, onArc: false, insetOnEdge: 0)
     }
 
-    static func topAttachTarget(_ rect: CanonicalRect, r: Double, v: Double) -> Attach {
-        if r > 1e-4 && v < rect.v0 + r {
-            let cosT = BondMath.clamp(1 - (v - rect.v0) / r, 1e-4, 1 - 1e-6)
+    static func topAttachTarget(_ rect: CanonicalRect, rFace: Double, v: Double) -> Attach {
+        if rFace > 1e-4 && v < rect.v0 + rFace - 1e-6 {
+            let cosT = BondMath.clamp(1 - (v - rect.v0) / rFace, 1e-4, 1 - 1e-6)
             let sinT = sqrt(max(1e-9, 1 - cosT * cosT))
-            return Attach(u: rect.u0 + r - r * sinT, v: v, tu: cosT, tv: -sinT, onArc: true)
+            return Attach(u: rect.u0 + rFace - rFace * sinT, v: v, tu: cosT, tv: -sinT, onArc: true, insetOnEdge: 0)
         }
-        return Attach(u: rect.u0, v: v, tu: 0, tv: -1, onArc: false)
+        return Attach(u: rect.u0, v: v, tu: 0, tv: -1, onArc: false, insetOnEdge: 0)
     }
 
-    static func bottomAttachTarget(_ rect: CanonicalRect, r: Double, v: Double) -> Attach {
-        if r > 1e-4 && v > rect.v1 - r {
-            let cosT = BondMath.clamp(1 - (rect.v1 - v) / r, 1e-4, 1 - 1e-6)
+    static func bottomAttachTarget(_ rect: CanonicalRect, rFace: Double, v: Double) -> Attach {
+        if rFace > 1e-4 && v > rect.v1 - rFace + 1e-6 {
+            let cosT = BondMath.clamp(1 - (rect.v1 - v) / rFace, 1e-4, 1 - 1e-6)
             let sinT = sqrt(max(1e-9, 1 - cosT * cosT))
-            return Attach(u: rect.u0 + r - r * sinT, v: v, tu: -cosT, tv: -sinT, onArc: true)
+            return Attach(u: rect.u0 + rFace - rFace * sinT, v: v, tu: -cosT, tv: -sinT, onArc: true, insetOnEdge: 0)
         }
-        return Attach(u: rect.u0, v: v, tu: 0, tv: -1, onArc: false)
+        return Attach(u: rect.u0, v: v, tu: 0, tv: -1, onArc: false, insetOnEdge: 0)
     }
 
-    static func bottomAttachSource(_ rect: CanonicalRect, r: Double, v: Double) -> Attach {
-        if r > 1e-4 && v > rect.v1 - r {
-            let cosT = BondMath.clamp(1 - (rect.v1 - v) / r, 1e-4, 1 - 1e-6)
+    static func bottomAttachSource(_ rect: CanonicalRect, rFace: Double, v: Double) -> Attach {
+        if rFace > 1e-4 && v > rect.v1 - rFace + 1e-6 {
+            let cosT = BondMath.clamp(1 - (rect.v1 - v) / rFace, 1e-4, 1 - 1e-6)
             let sinT = sqrt(max(1e-9, 1 - cosT * cosT))
-            return Attach(u: rect.u1 - r + r * sinT, v: v, tu: -cosT, tv: sinT, onArc: true)
+            return Attach(u: rect.u1 - rFace + rFace * sinT, v: v, tu: -cosT, tv: sinT, onArc: true, insetOnEdge: 0)
         }
-        return Attach(u: rect.u1, v: v, tu: 0, tv: 1, onArc: false)
+        return Attach(u: rect.u1, v: v, tu: 0, tv: 1, onArc: false, insetOnEdge: 0)
     }
 
     static func solveHalfNeckTop(
-        source: CanonicalRect, rA: Double,
-        target: CanonicalRect, rB: Double,
+        source: CanonicalRect, rAFar: Double, rAFace: Double,
+        target: CanonicalRect, rBFar: Double, rBFace: Double,
         vMin: Double, cv: Double, wHalf: Double,
         p: Double, rIn: Double, overlap: Double
     ) -> HalfNeck? {
         let vWaist = cv - wHalf
         let maxReach = 3.5 * wHalf
         let minBelowWaist = 0.12 * wHalf
+        let lambda = 0.24 + 0.52 * p
 
-        func initialV(_ rect: CanonicalRect, _ r: Double) -> Double {
-            let loEdge = rect.v0 + max(1e-3, r * 0.015)
-            let hiBound = max(loEdge, vWaist - minBelowWaist)
-            let hullFloor = max(loEdge, cv - maxReach)
-            let lo = min(hullFloor, hiBound)
-            if rect.v0 + r < vMin - 0.5 {
-                let availableFlare = max(0, vMin - (rect.v0 + r))
+        func chooseSide(_ rect: CanonicalRect, rFar: Double, rFace: Double, isSource: Bool) -> Attach {
+            let eval: (Double) -> Attach = {
+                isSource ? topAttachSource(rect, rFace: rFace, v: $0) : topAttachTarget(rect, rFace: rFace, v: $0)
+            }
+            if rect.v0 + rFace < vMin - 0.5 {
+                let loEdge = rect.v0 + max(1e-3, rFace * 0.015)
+                let hiBound = max(loEdge, vWaist - minBelowWaist)
+                let hullFloor = max(loEdge, cv - maxReach)
+                let lo = min(hullFloor, hiBound)
+                let availableFlare = max(0, vMin - (rect.v0 + rFace))
                 let wallFlare = min(availableFlare, rIn * (1 - 0.5 * p) + overlap * (1 - p))
                 let flared = vMin - wallFlare
                 let stretched = vMin + 0.65 * max(0, vWaist - vMin)
-                return BondMath.clamp(flared + (stretched - flared) * p, lo, hiBound)
+                let v = BondMath.clamp(flared + (stretched - flared) * p, lo, hiBound)
+                return eval(v)
             }
-            let lambda = 0.24 + 0.52 * p
-            return BondMath.clamp(rect.v0 + lambda * max(0, vWaist - rect.v0), lo, hiBound)
+            if rFace <= 1e-4 {
+                let inset = rIn > 1e-4 ? min(rIn, max(0, rect.w - rFar)) : 0
+                let u = isSource ? rect.u1 - inset : rect.u0 + inset
+                return Attach(u: u, v: rect.v0, tu: 0, tv: isSource ? 1 : -1, onArc: false, insetOnEdge: inset)
+            }
+            let hiBound = max(rect.v0, vWaist - minBelowWaist)
+            let desired = rect.v0 + min(rFace, lambda * max(0, vWaist - rect.v0))
+            return eval(min(desired, hiBound))
         }
 
-        var vA = initialV(source, rA)
-        var vB = initialV(target, rB)
-        var a = topAttachSource(source, r: rA, v: vA)
-        var b = topAttachTarget(target, r: rB, v: vB)
+        var a = chooseSide(source, rFar: rAFar, rFace: rAFace, isSource: true)
+        var b = chooseSide(target, rFar: rBFar, rFace: rBFace, isSource: false)
 
         if a.u >= b.u - 1e-3 {
-            vA = min(vA, source.v0 + max(1e-3, rA * 0.02))
-            vB = min(vB, target.v0 + max(1e-3, rB * 0.02))
-            a = topAttachSource(source, r: rA, v: vA)
-            b = topAttachTarget(target, r: rB, v: vB)
+            if a.onArc { a = topAttachSource(source, rFace: rAFace, v: source.v0 + max(1e-3, rAFace * 0.02)) }
+            if b.onArc { b = topAttachTarget(target, rFace: rBFace, v: target.v0 + max(1e-3, rBFace * 0.02)) }
         }
 
-        guard b.u - a.u > 1e-3 else { return nil }
+        var du = b.u - a.u
+        guard du > 1e-3 else { return nil }
 
-        func refine(initial: Double, rect: CanonicalRect, r: Double, isSource: Bool, otherU: Double) -> (Double, Attach) {
-            let eval: (Double) -> Attach = { isSource ? topAttachSource(rect, r: r, v: $0) : topAttachTarget(rect, r: r, v: $0) }
-            let base = eval(initial)
-            let k = (4.0 / 3.0) * max(0, vWaist - initial) / max(1e-4, abs(base.tv))
-            let span = max(1e-3, isSource ? otherU - base.u : base.u - otherU)
-            if !base.onArc || k * base.tu <= 0.48 * span { return (initial, base) }
-            var lo = initial
-            var hi = max(initial, vWaist - 0.02 * wHalf)
+        func refine(initial: Attach, rect: CanonicalRect, rFace: Double, isSource: Bool, otherU: Double) -> Attach {
+            guard initial.onArc else { return initial }
+            let eval: (Double) -> Attach = {
+                isSource ? topAttachSource(rect, rFace: rFace, v: $0) : topAttachTarget(rect, rFace: rFace, v: $0)
+            }
+            let k = (4.0 / 3.0) * max(0, vWaist - initial.v) / max(1e-4, abs(initial.tv))
+            let span = max(1e-3, isSource ? otherU - initial.u : initial.u - otherU)
+            if k * initial.tu <= 0.48 * span { return initial }
+            var lo = initial.v
+            var hi = max(initial.v, min(rect.v0 + rFace, vWaist - 0.02 * wHalf))
             for _ in 0..<10 {
                 let mid = (lo + hi) / 2
                 let cand = eval(mid)
@@ -585,71 +620,84 @@ private enum BondPathBuilder {
                 let candSpan = max(1e-3, isSource ? otherU - cand.u : cand.u - otherU)
                 if candK * cand.tu > 0.48 * candSpan { lo = mid } else { hi = mid }
             }
-            return (hi, eval(hi))
+            return eval(hi)
         }
 
-        (vA, a) = refine(initial: vA, rect: source, r: rA, isSource: true, otherU: b.u)
-        (vB, b) = refine(initial: vB, rect: target, r: rB, isSource: false, otherU: a.u)
-        guard b.u - a.u > 1e-3 else { return nil }
+        a = refine(initial: a, rect: source, rFace: rAFace, isSource: true, otherU: b.u)
+        b = refine(initial: b, rect: target, rFace: rBFace, isSource: false, otherU: a.u)
+        du = b.u - a.u
+        guard du > 1e-3 else { return nil }
 
         let kA = (4.0 / 3.0) * max(0, vWaist - a.v) / max(1e-4, abs(a.tv))
         let kB = (4.0 / 3.0) * max(0, vWaist - b.v) / max(1e-4, abs(b.tv))
+        let pullA = a.insetOnEdge > 0 ? min(0.45 * a.insetOnEdge, 0.48 * du) : kA * a.tu
+        let pullB = b.insetOnEdge > 0 ? min(0.45 * b.insetOnEdge, 0.48 * du) : kB * b.tu
         return HalfNeck(
             start: a,
             end: b,
-            c1: UVPoint(u: a.u + kA * a.tu, v: a.v + kA * a.tv),
-            c2: UVPoint(u: b.u - kB * b.tu, v: b.v - kB * b.tv)
+            c1: UVPoint(u: a.u + pullA, v: a.v + kA * a.tv),
+            c2: UVPoint(u: b.u - pullB, v: b.v - kB * b.tv)
         )
     }
 
     static func solveHalfNeckBottom(
-        source: CanonicalRect, rA: Double,
-        target: CanonicalRect, rB: Double,
+        source: CanonicalRect, rAFar: Double, rAFace: Double,
+        target: CanonicalRect, rBFar: Double, rBFace: Double,
         vMax: Double, cv: Double, wHalf: Double,
         p: Double, rIn: Double, overlap: Double
     ) -> HalfNeck? {
         let vWaist = cv + wHalf
         let maxReach = 3.5 * wHalf
         let minAboveWaist = 0.12 * wHalf
+        let lambda = 0.24 + 0.52 * p
 
-        func initialV(_ rect: CanonicalRect, _ r: Double) -> Double {
-            let hiEdge = rect.v1 - max(1e-3, r * 0.015)
-            let loBound = min(hiEdge, vWaist + minAboveWaist)
-            let hullCeil = min(hiEdge, cv + maxReach)
-            let hi = max(hullCeil, loBound)
-            if rect.v1 - r > vMax + 0.5 {
-                let availableFlare = max(0, (rect.v1 - r) - vMax)
+        func chooseSide(_ rect: CanonicalRect, rFar: Double, rFace: Double, isSource: Bool) -> Attach {
+            let eval: (Double) -> Attach = {
+                isSource ? bottomAttachSource(rect, rFace: rFace, v: $0) : bottomAttachTarget(rect, rFace: rFace, v: $0)
+            }
+            if rect.v1 - rFace > vMax + 0.5 {
+                let hiEdge = rect.v1 - max(1e-3, rFace * 0.015)
+                let loBound = min(hiEdge, vWaist + minAboveWaist)
+                let hullCeil = min(hiEdge, cv + maxReach)
+                let hi = max(hullCeil, loBound)
+                let availableFlare = max(0, (rect.v1 - rFace) - vMax)
                 let wallFlare = min(availableFlare, rIn * (1 - 0.5 * p) + overlap * (1 - p))
                 let flared = vMax + wallFlare
                 let stretched = vMax - 0.65 * max(0, vMax - vWaist)
-                return BondMath.clamp(flared + (stretched - flared) * p, loBound, hi)
+                let v = BondMath.clamp(flared + (stretched - flared) * p, loBound, hi)
+                return eval(v)
             }
-            let lambda = 0.24 + 0.52 * p
-            return BondMath.clamp(rect.v1 - lambda * max(0, rect.v1 - vWaist), loBound, hi)
+            if rFace <= 1e-4 {
+                let inset = rIn > 1e-4 ? min(rIn, max(0, rect.w - rFar)) : 0
+                let u = isSource ? rect.u1 - inset : rect.u0 + inset
+                return Attach(u: u, v: rect.v1, tu: 0, tv: isSource ? 1 : -1, onArc: false, insetOnEdge: inset)
+            }
+            let loBound = min(rect.v1, vWaist + minAboveWaist)
+            let desired = rect.v1 - min(rFace, lambda * max(0, rect.v1 - vWaist))
+            return eval(max(desired, loBound))
         }
 
-        var vB = initialV(target, rB)
-        var vA = initialV(source, rA)
-        var b = bottomAttachTarget(target, r: rB, v: vB)
-        var a = bottomAttachSource(source, r: rA, v: vA)
+        var b = chooseSide(target, rFar: rBFar, rFace: rBFace, isSource: false)
+        var a = chooseSide(source, rFar: rAFar, rFace: rAFace, isSource: true)
 
         if a.u >= b.u - 1e-3 {
-            vA = max(vA, source.v1 - max(1e-3, rA * 0.02))
-            vB = max(vB, target.v1 - max(1e-3, rB * 0.02))
-            b = bottomAttachTarget(target, r: rB, v: vB)
-            a = bottomAttachSource(source, r: rA, v: vA)
+            if a.onArc { a = bottomAttachSource(source, rFace: rAFace, v: source.v1 - max(1e-3, rAFace * 0.02)) }
+            if b.onArc { b = bottomAttachTarget(target, rFace: rBFace, v: target.v1 - max(1e-3, rBFace * 0.02)) }
         }
 
-        guard b.u - a.u > 1e-3 else { return nil }
+        var du = b.u - a.u
+        guard du > 1e-3 else { return nil }
 
-        func refine(initial: Double, rect: CanonicalRect, r: Double, isSource: Bool, otherU: Double) -> (Double, Attach) {
-            let eval: (Double) -> Attach = { isSource ? bottomAttachSource(rect, r: r, v: $0) : bottomAttachTarget(rect, r: r, v: $0) }
-            let base = eval(initial)
-            let k = (4.0 / 3.0) * max(0, initial - vWaist) / max(1e-4, abs(base.tv))
-            let span = max(1e-3, isSource ? otherU - base.u : base.u - otherU)
-            if !base.onArc || k * abs(base.tu) <= 0.48 * span { return (initial, base) }
-            var hi = initial
-            var lo = min(initial, vWaist + 0.02 * wHalf)
+        func refine(initial: Attach, rect: CanonicalRect, rFace: Double, isSource: Bool, otherU: Double) -> Attach {
+            guard initial.onArc else { return initial }
+            let eval: (Double) -> Attach = {
+                isSource ? bottomAttachSource(rect, rFace: rFace, v: $0) : bottomAttachTarget(rect, rFace: rFace, v: $0)
+            }
+            let k = (4.0 / 3.0) * max(0, initial.v - vWaist) / max(1e-4, abs(initial.tv))
+            let span = max(1e-3, isSource ? otherU - initial.u : initial.u - otherU)
+            if k * abs(initial.tu) <= 0.48 * span { return initial }
+            var hi = initial.v
+            var lo = min(initial.v, max(rect.v1 - rFace, vWaist + 0.02 * wHalf))
             for _ in 0..<10 {
                 let mid = (lo + hi) / 2
                 let cand = eval(mid)
@@ -657,20 +705,23 @@ private enum BondPathBuilder {
                 let candSpan = max(1e-3, isSource ? otherU - cand.u : cand.u - otherU)
                 if candK * abs(cand.tu) > 0.48 * candSpan { hi = mid } else { lo = mid }
             }
-            return (lo, eval(lo))
+            return eval(lo)
         }
 
-        (vB, b) = refine(initial: vB, rect: target, r: rB, isSource: false, otherU: a.u)
-        (vA, a) = refine(initial: vA, rect: source, r: rA, isSource: true, otherU: b.u)
-        guard b.u - a.u > 1e-3 else { return nil }
+        b = refine(initial: b, rect: target, rFace: rBFace, isSource: false, otherU: a.u)
+        a = refine(initial: a, rect: source, rFace: rAFace, isSource: true, otherU: b.u)
+        du = b.u - a.u
+        guard du > 1e-3 else { return nil }
 
         let kB = (4.0 / 3.0) * max(0, b.v - vWaist) / max(1e-4, abs(b.tv))
         let kA = (4.0 / 3.0) * max(0, a.v - vWaist) / max(1e-4, abs(a.tv))
+        let pullB = b.insetOnEdge > 0 ? min(0.45 * b.insetOnEdge, 0.48 * du) : kB * abs(b.tu)
+        let pullA = a.insetOnEdge > 0 ? min(0.45 * a.insetOnEdge, 0.48 * du) : kA * abs(a.tu)
         return HalfNeck(
             start: b,
             end: a,
-            c1: UVPoint(u: b.u + kB * b.tu, v: b.v + kB * b.tv),
-            c2: UVPoint(u: a.u - kA * a.tu, v: a.v - kA * a.tv)
+            c1: UVPoint(u: b.u - pullB, v: b.v + kB * b.tv),
+            c2: UVPoint(u: a.u + pullA, v: a.v - kA * a.tv)
         )
     }
 
@@ -692,6 +743,77 @@ private enum BondPathBuilder {
         path.addArc(center: center, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: false)
     }
 
+    static func addCanonicalRoundedRect(
+        to path: inout Path,
+        rect: CanonicalRect,
+        rLeft: Double,
+        rRight: Double,
+        xform: Transform
+    ) {
+        func pt(_ u: Double, _ v: Double) -> CGPoint { xform.fromCanonical(u, v) }
+        let startPt = pt(rect.u0 + rLeft, rect.v0)
+        path.move(to: startPt)
+        let topRightStart = pt(rect.u1 - rRight, rect.v0)
+        path.addLine(to: topRightStart)
+        if rRight > 1e-4 {
+            addSmallClockwiseArc(
+                to: &path, center: pt(rect.u1 - rRight, rect.v0 + rRight), radius: CGFloat(rRight),
+                from: topRightStart, to: pt(rect.u1, rect.v0 + rRight)
+            )
+        }
+        let bottomRightStart = pt(rect.u1, rect.v1 - rRight)
+        path.addLine(to: bottomRightStart)
+        if rRight > 1e-4 {
+            addSmallClockwiseArc(
+                to: &path, center: pt(rect.u1 - rRight, rect.v1 - rRight), radius: CGFloat(rRight),
+                from: bottomRightStart, to: pt(rect.u1 - rRight, rect.v1)
+            )
+        }
+        let bottomLeftStart = pt(rect.u0 + rLeft, rect.v1)
+        path.addLine(to: bottomLeftStart)
+        if rLeft > 1e-4 {
+            addSmallClockwiseArc(
+                to: &path, center: pt(rect.u0 + rLeft, rect.v1 - rLeft), radius: CGFloat(rLeft),
+                from: bottomLeftStart, to: pt(rect.u0, rect.v1 - rLeft)
+            )
+        }
+        let topLeftStart = pt(rect.u0, rect.v0 + rLeft)
+        path.addLine(to: topLeftStart)
+        if rLeft > 1e-4 {
+            addSmallClockwiseArc(
+                to: &path, center: pt(rect.u0 + rLeft, rect.v0 + rLeft), radius: CGFloat(rLeft),
+                from: topLeftStart, to: startPt
+            )
+        }
+        path.closeSubpath()
+    }
+
+    static func unbondedPath(
+        source: CGRect,
+        target: CGRect,
+        axis: BondAxis,
+        sourceRadius: Double,
+        targetRadius: Double,
+        dockRadii: DockRadii?
+    ) -> Path {
+        let dir: Int = axis == .x
+            ? (target.midX >= source.midX ? 1 : -1)
+            : (target.midY >= source.midY ? 1 : -1)
+        let xform = Transform(axis: axis, dir: dir)
+        let A = xform.rectToCanonical(source)
+        let B = xform.rectToCanonical(target)
+        let rAFar = BondMath.clamp(sourceRadius.isFinite ? sourceRadius : 0, 0, min(A.w, A.h) / 2)
+        let rBFar = BondMath.clamp(targetRadius.isFinite ? targetRadius : 0, 0, min(B.w, B.h) / 2)
+        let rOut = max(0, (dockRadii?.rOut).flatMap { $0.isFinite ? $0 : nil } ?? 0)
+        let rAFace = dockRadii != nil ? (rAFar > 1e-4 ? BondMath.clamp(rOut, 0, min(A.w, A.h) / 2) : 0) : rAFar
+        let rBFace = dockRadii != nil ? (rBFar > 1e-4 ? BondMath.clamp(rOut, 0, min(B.w, B.h) / 2) : 0) : rBFar
+
+        var path = Path()
+        addCanonicalRoundedRect(to: &path, rect: A, rLeft: rAFar, rRight: rAFace, xform: xform)
+        addCanonicalRoundedRect(to: &path, rect: B, rLeft: rBFace, rRight: rBFar, xform: xform)
+        return path
+    }
+
     static func build(
         source: CGRect,
         target: CGRect,
@@ -708,8 +830,13 @@ private enum BondPathBuilder {
         let xform = Transform(axis: axis, dir: dir)
         let A = xform.rectToCanonical(source)
         let B = xform.rectToCanonical(target)
-        let rA = BondMath.clamp(sourceRadius.isFinite ? sourceRadius : 0, 0, min(A.w, A.h) / 2)
-        let rB = BondMath.clamp(targetRadius.isFinite ? targetRadius : 0, 0, min(B.w, B.h) / 2)
+        let rAFar = BondMath.clamp(sourceRadius.isFinite ? sourceRadius : 0, 0, min(A.w, A.h) / 2)
+        let rBFar = BondMath.clamp(targetRadius.isFinite ? targetRadius : 0, 0, min(B.w, B.h) / 2)
+
+        let rIn = max(0, (dockRadii?.rIn).flatMap { $0.isFinite ? $0 : nil } ?? 0)
+        let rOut = max(0, (dockRadii?.rOut).flatMap { $0.isFinite ? $0 : nil } ?? 0)
+        let rAFace = dockRadii != nil ? (rAFar > 1e-4 ? BondMath.clamp(rOut, 0, min(A.w, A.h) / 2) : 0) : rAFar
+        let rBFace = dockRadii != nil ? (rBFar > 1e-4 ? BondMath.clamp(rOut, 0, min(B.w, B.h) / 2) : 0) : rBFar
 
         let vMin = max(A.v0, B.v0)
         let vMax = min(A.v1, B.v1)
@@ -718,7 +845,6 @@ private enum BondPathBuilder {
         let H = hasOverlapBand ? vMax - vMin : min(A.h, B.h)
 
         let p = BondMath.clamp(progress.isFinite ? progress : 0, 0, 1)
-        let rIn = max(0, (dockRadii?.rIn).flatMap { $0.isFinite ? $0 : nil } ?? 0)
         let wMin = min(0.08 * H, max(1.0, 0.04 * H))
         let wMax = 0.44 * H
         let rInBonus = 0.04 * H * BondMath.clamp(rIn / max(1e-3, H / 2), 0, 1)
@@ -726,45 +852,49 @@ private enum BondPathBuilder {
 
         guard
             let top = solveHalfNeckTop(
-                source: A, rA: rA, target: B, rB: rB,
+                source: A, rAFar: rAFar, rAFace: rAFace, target: B, rBFar: rBFar, rBFace: rBFace,
                 vMin: vMin, cv: cv, wHalf: wHalf, p: p, rIn: rIn, overlap: overlap
             ),
             let bottom = solveHalfNeckBottom(
-                source: A, rA: rA, target: B, rB: rB,
+                source: A, rAFar: rAFar, rAFace: rAFace, target: B, rBFar: rBFar, rBFace: rBFace,
                 vMax: vMax, cv: cv, wHalf: wHalf, p: p, rIn: rIn, overlap: overlap
             )
         else {
             let union = source.union(target)
-            let r = CGFloat(min(max(rA, rB), Double(min(union.width, union.height)) / 2))
+            let r = CGFloat(min(max(rAFar, rBFar), Double(min(union.width, union.height)) / 2))
             return (Path(roundedRect: union, cornerRadius: r, style: .circular), nil)
         }
 
         func pt(_ u: Double, _ v: Double) -> CGPoint { xform.fromCanonical(u, v) }
 
         var path = Path()
-        let startPt = pt(A.u0 + rA, A.v0)
+        let startPt = pt(A.u0 + rAFar, A.v0)
         path.move(to: startPt)
 
-        // 1. Source top edge.
-        let aTopRightStart = pt(A.u1 - rA, A.v0)
-        path.addLine(to: aTopRightStart)
-
-        // 2. Source top-right corner/wall to top neck start.
+        // 1-2. Source top edge and top-right facing corner/wall/edge to top neck start.
         let topStartPt = pt(top.start.u, top.start.v)
-        if top.start.onArc {
-            addSmallClockwiseArc(
-                to: &path, center: pt(A.u1 - rA, A.v0 + rA), radius: CGFloat(rA),
-                from: aTopRightStart, to: topStartPt
-            )
-        } else {
-            if rA > 1e-4 {
-                let aRightTop = pt(A.u1, A.v0 + rA)
-                addSmallClockwiseArc(
-                    to: &path, center: pt(A.u1 - rA, A.v0 + rA), radius: CGFloat(rA),
-                    from: aTopRightStart, to: aRightTop
-                )
-            }
+        if top.start.insetOnEdge > 0 {
             path.addLine(to: topStartPt)
+        } else {
+            let aTopRightStart = pt(A.u1 - rAFace, A.v0)
+            path.addLine(to: aTopRightStart)
+            if top.start.onArc {
+                addSmallClockwiseArc(
+                    to: &path, center: pt(A.u1 - rAFace, A.v0 + rAFace), radius: CGFloat(rAFace),
+                    from: aTopRightStart, to: topStartPt
+                )
+            } else {
+                if rAFace > 1e-4 {
+                    let aRightTop = pt(A.u1, A.v0 + rAFace)
+                    addSmallClockwiseArc(
+                        to: &path, center: pt(A.u1 - rAFace, A.v0 + rAFace), radius: CGFloat(rAFace),
+                        from: aTopRightStart, to: aRightTop
+                    )
+                }
+                if abs(top.start.v - (A.v0 + rAFace)) > 1e-4 {
+                    path.addLine(to: topStartPt)
+                }
+            }
         }
 
         // 3. Top neck cubic Bézier (source -> target).
@@ -775,60 +905,70 @@ private enum BondPathBuilder {
             control2: pt(top.c2.u, top.c2.v)
         )
 
-        // 4. Target top-left wall/corner to target top edge.
-        let bTopLeftEnd = pt(B.u0 + rB, B.v0)
-        if top.end.onArc {
-            addSmallClockwiseArc(
-                to: &path, center: pt(B.u0 + rB, B.v0 + rB), radius: CGFloat(rB),
-                from: topEndPt, to: bTopLeftEnd
-            )
-        } else {
-            let bLeftTop = pt(B.u0, B.v0 + rB)
-            path.addLine(to: bLeftTop)
-            if rB > 1e-4 {
+        // 4. Target top-left facing edge/wall/corner to target top edge.
+        if top.end.insetOnEdge == 0 {
+            let bTopLeftEnd = pt(B.u0 + rBFace, B.v0)
+            if top.end.onArc {
                 addSmallClockwiseArc(
-                    to: &path, center: pt(B.u0 + rB, B.v0 + rB), radius: CGFloat(rB),
-                    from: bLeftTop, to: bTopLeftEnd
+                    to: &path, center: pt(B.u0 + rBFace, B.v0 + rBFace), radius: CGFloat(rBFace),
+                    from: topEndPt, to: bTopLeftEnd
                 )
+            } else {
+                let bLeftTop = pt(B.u0, B.v0 + rBFace)
+                if abs(top.end.v - (B.v0 + rBFace)) > 1e-4 {
+                    path.addLine(to: bLeftTop)
+                }
+                if rBFace > 1e-4 {
+                    addSmallClockwiseArc(
+                        to: &path, center: pt(B.u0 + rBFace, B.v0 + rBFace), radius: CGFloat(rBFace),
+                        from: bLeftTop, to: bTopLeftEnd
+                    )
+                }
             }
         }
 
-        // 5. Target outer perimeter (top -> right -> bottom).
-        let bTopRightStart = pt(B.u1 - rB, B.v0)
+        // 5. Target far perimeter (top -> right -> bottom).
+        let bTopRightStart = pt(B.u1 - rBFar, B.v0)
         path.addLine(to: bTopRightStart)
-        if rB > 1e-4 {
+        if rBFar > 1e-4 {
             addSmallClockwiseArc(
-                to: &path, center: pt(B.u1 - rB, B.v0 + rB), radius: CGFloat(rB),
-                from: bTopRightStart, to: pt(B.u1, B.v0 + rB)
+                to: &path, center: pt(B.u1 - rBFar, B.v0 + rBFar), radius: CGFloat(rBFar),
+                from: bTopRightStart, to: pt(B.u1, B.v0 + rBFar)
             )
         }
-        let bBottomRightStart = pt(B.u1, B.v1 - rB)
+        let bBottomRightStart = pt(B.u1, B.v1 - rBFar)
         path.addLine(to: bBottomRightStart)
-        if rB > 1e-4 {
+        if rBFar > 1e-4 {
             addSmallClockwiseArc(
-                to: &path, center: pt(B.u1 - rB, B.v1 - rB), radius: CGFloat(rB),
-                from: bBottomRightStart, to: pt(B.u1 - rB, B.v1)
+                to: &path, center: pt(B.u1 - rBFar, B.v1 - rBFar), radius: CGFloat(rBFar),
+                from: bBottomRightStart, to: pt(B.u1 - rBFar, B.v1)
             )
         }
-        let bBottomLeftStart = pt(B.u0 + rB, B.v1)
-        path.addLine(to: bBottomLeftStart)
 
-        // 6. Target bottom-left corner/wall to bottom neck start.
+        // 6. Target bottom-left facing corner/wall/edge to bottom neck start.
         let bottomStartPt = pt(bottom.start.u, bottom.start.v)
-        if bottom.start.onArc {
-            addSmallClockwiseArc(
-                to: &path, center: pt(B.u0 + rB, B.v1 - rB), radius: CGFloat(rB),
-                from: bBottomLeftStart, to: bottomStartPt
-            )
-        } else {
-            if rB > 1e-4 {
-                let bLeftBottom = pt(B.u0, B.v1 - rB)
-                addSmallClockwiseArc(
-                    to: &path, center: pt(B.u0 + rB, B.v1 - rB), radius: CGFloat(rB),
-                    from: bBottomLeftStart, to: bLeftBottom
-                )
-            }
+        if bottom.start.insetOnEdge > 0 {
             path.addLine(to: bottomStartPt)
+        } else {
+            let bBottomLeftStart = pt(B.u0 + rBFace, B.v1)
+            path.addLine(to: bBottomLeftStart)
+            if bottom.start.onArc {
+                addSmallClockwiseArc(
+                    to: &path, center: pt(B.u0 + rBFace, B.v1 - rBFace), radius: CGFloat(rBFace),
+                    from: bBottomLeftStart, to: bottomStartPt
+                )
+            } else {
+                if rBFace > 1e-4 {
+                    let bLeftBottom = pt(B.u0, B.v1 - rBFace)
+                    addSmallClockwiseArc(
+                        to: &path, center: pt(B.u0 + rBFace, B.v1 - rBFace), radius: CGFloat(rBFace),
+                        from: bBottomLeftStart, to: bLeftBottom
+                    )
+                }
+                if abs(bottom.start.v - (B.v1 - rBFace)) > 1e-4 {
+                    path.addLine(to: bottomStartPt)
+                }
+            }
         }
 
         // 7. Bottom neck cubic Bézier (target -> source).
@@ -839,38 +979,42 @@ private enum BondPathBuilder {
             control2: pt(bottom.c2.u, bottom.c2.v)
         )
 
-        // 8. Source bottom-right wall/corner back to source bottom edge.
-        let aBottomRightEnd = pt(A.u1 - rA, A.v1)
-        if bottom.end.onArc {
-            addSmallClockwiseArc(
-                to: &path, center: pt(A.u1 - rA, A.v1 - rA), radius: CGFloat(rA),
-                from: bottomEndPt, to: aBottomRightEnd
-            )
-        } else {
-            let aRightBottom = pt(A.u1, A.v1 - rA)
-            path.addLine(to: aRightBottom)
-            if rA > 1e-4 {
+        // 8. Source bottom-right facing edge/wall/corner back to source bottom edge.
+        if bottom.end.insetOnEdge == 0 {
+            let aBottomRightEnd = pt(A.u1 - rAFace, A.v1)
+            if bottom.end.onArc {
                 addSmallClockwiseArc(
-                    to: &path, center: pt(A.u1 - rA, A.v1 - rA), radius: CGFloat(rA),
-                    from: aRightBottom, to: aBottomRightEnd
+                    to: &path, center: pt(A.u1 - rAFace, A.v1 - rAFace), radius: CGFloat(rAFace),
+                    from: bottomEndPt, to: aBottomRightEnd
                 )
+            } else {
+                let aRightBottom = pt(A.u1, A.v1 - rAFace)
+                if abs(bottom.end.v - (A.v1 - rAFace)) > 1e-4 {
+                    path.addLine(to: aRightBottom)
+                }
+                if rAFace > 1e-4 {
+                    addSmallClockwiseArc(
+                        to: &path, center: pt(A.u1 - rAFace, A.v1 - rAFace), radius: CGFloat(rAFace),
+                        from: aRightBottom, to: aBottomRightEnd
+                    )
+                }
             }
         }
 
-        // 9. Source outer perimeter (bottom -> left -> top-left) and close.
-        let aBottomLeftStart = pt(A.u0 + rA, A.v1)
+        // 9. Source far perimeter (bottom -> left -> top-left) and close.
+        let aBottomLeftStart = pt(A.u0 + rAFar, A.v1)
         path.addLine(to: aBottomLeftStart)
-        if rA > 1e-4 {
+        if rAFar > 1e-4 {
             addSmallClockwiseArc(
-                to: &path, center: pt(A.u0 + rA, A.v1 - rA), radius: CGFloat(rA),
-                from: aBottomLeftStart, to: pt(A.u0, A.v1 - rA)
+                to: &path, center: pt(A.u0 + rAFar, A.v1 - rAFar), radius: CGFloat(rAFar),
+                from: aBottomLeftStart, to: pt(A.u0, A.v1 - rAFar)
             )
         }
-        let aTopLeftStart = pt(A.u0, A.v0 + rA)
+        let aTopLeftStart = pt(A.u0, A.v0 + rAFar)
         path.addLine(to: aTopLeftStart)
-        if rA > 1e-4 {
+        if rAFar > 1e-4 {
             addSmallClockwiseArc(
-                to: &path, center: pt(A.u0 + rA, A.v0 + rA), radius: CGFloat(rA),
+                to: &path, center: pt(A.u0 + rAFar, A.v0 + rAFar), radius: CGFloat(rAFar),
                 from: aTopLeftStart, to: startPt
             )
         }

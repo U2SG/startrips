@@ -121,6 +121,28 @@ describe("bond shared fixtures — state sequences (FSM-01..06)", () => {
       }
     });
   }
+
+  it("preserves hysteresis state when thresholds are updated via setConfig", () => {
+    const fsm = createBondStateMachine({ gBond: 0, gBreak: 24 });
+    expect(fsm.update(0).state).toBe("bonded");
+    expect(fsm.update(14).state).toBe("bonded");
+
+    // Raising gBreak while stretched must keep the active bond and rescale progress.
+    fsm.setConfig({ gBond: 0, gBreak: 28 });
+    const stretched = fsm.update(14);
+    expect(stretched.state).toBe("bonded");
+    expect(stretched.progress).toBeCloseTo(0.5, 6);
+
+    // Lowering gBreak below current gap breaks the bond cleanly.
+    fsm.setConfig({ gBond: 0, gBreak: 12 });
+    const broken = fsm.update(14);
+    expect(broken.state).toBe("detached");
+    expect(broken.progress).toBe(0);
+
+    // Raising gBreak while detached must not reconnect without contact.
+    fsm.setConfig({ gBond: 0, gBreak: 32 });
+    expect(fsm.update(10).state).toBe("detached");
+  });
 });
 
 describe("bond shared fixtures — contact overlap", () => {
@@ -138,6 +160,86 @@ describe("bond shared fixtures — contact overlap", () => {
     expect(() => computeContactOverlap(0)).toThrow();
     expect(() => computeContactOverlap(-2)).toThrow();
     expect(() => computeContactOverlap(Number.NaN)).toThrow();
+  });
+});
+
+describe("bond shared fixtures — rOut facing corners and t=s continuity", () => {
+  it(`${fixtures.pathCases.rOutVariation.id}: ${fixtures.pathCases.rOutVariation.description}`, () => {
+    const c = fixtures.pathCases.rOutVariation;
+    const progress = c.gap / c.gBreak;
+    const dockLow = computeDockRadii(c.gap, { D: c.D, s: c.s, rInMax: c.rInMax, rOutMax: c.rOutMaxLow });
+    const dockHigh = computeDockRadii(c.gap, { D: c.D, s: c.s, rInMax: c.rInMax, rOutMax: c.rOutMaxHigh });
+
+    const pathLow = computeBondPath({
+      source: c.source,
+      target: c.target,
+      axis: c.axis as BondAxis,
+      state: "bonded",
+      progress,
+      radii: { source: c.sourceRadius, target: c.targetRadius, dock: dockLow },
+      dpr: c.dpr,
+    });
+    const pathHigh = computeBondPath({
+      source: c.source,
+      target: c.target,
+      axis: c.axis as BondAxis,
+      state: "bonded",
+      progress,
+      radii: { source: c.sourceRadius, target: c.targetRadius, dock: dockHigh },
+      dpr: c.dpr,
+    });
+
+    assertValidPath(pathLow);
+    assertValidPath(pathHigh);
+    expect(pathHigh).not.toBe(pathLow);
+
+    const cubicsLow = extractCubicBeziers(pathLow);
+    const cubicsHigh = extractCubicBeziers(pathHigh);
+    expect(cubicsLow).toHaveLength(2);
+    expect(cubicsHigh).toHaveLength(2);
+    expect(Math.abs(cubicsHigh[0].p0[1] - cubicsLow[0].p0[1])).toBeGreaterThanOrEqual(c.minCornerShift);
+    expect(Math.abs(cubicsHigh[0].p3[1] - cubicsLow[0].p3[1])).toBeGreaterThanOrEqual(c.minCornerShift);
+  });
+
+  it(`${fixtures.pathCases.splitContinuity.id}: ${fixtures.pathCases.splitContinuity.description}`, () => {
+    const c = fixtures.pathCases.splitContinuity;
+    let prevTop: ReturnType<typeof extractCubicBeziers>[number] | null = null;
+    let prevMid: [number, number] | null = null;
+
+    for (const gap of c.gaps) {
+      const target: BondRect = {
+        x: c.targetContact.x + gap,
+        y: c.targetContact.y,
+        width: c.targetContact.width,
+        height: c.targetContact.height,
+      };
+      const dock = computeDockRadii(gap, c.config);
+      const pathData = computeBondPath({
+        source: c.source,
+        target,
+        axis: c.axis as BondAxis,
+        state: "bonded",
+        progress: gap / c.gBreak,
+        radii: { source: c.sourceRadius, target: c.targetRadius, dock },
+        dpr: c.dpr,
+      });
+      assertValidPath(pathData);
+      const cubics = extractCubicBeziers(pathData);
+      expect(cubics).toHaveLength(2);
+      const top = cubics[0];
+      const mid = evalCubicMid(top);
+
+      if (prevTop && prevMid) {
+        const dp0 = Math.hypot(top.p0[0] - prevTop.p0[0], top.p0[1] - prevTop.p0[1]);
+        const dp3 = Math.hypot(top.p3[0] - prevTop.p3[0], top.p3[1] - prevTop.p3[1]);
+        const dMid = Math.hypot(mid[0] - prevMid[0], mid[1] - prevMid[1]);
+        expect(dp0).toBeLessThanOrEqual(c.maxStepDelta);
+        expect(dp3).toBeLessThanOrEqual(c.maxStepDelta);
+        expect(dMid).toBeLessThanOrEqual(c.maxStepDelta);
+      }
+      prevTop = top;
+      prevMid = mid;
+    }
   });
 });
 

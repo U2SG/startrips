@@ -183,5 +183,39 @@
     { "dpr": 1.5, "expectedOverlap": 2, "expectedDevicePixels": 3 },
     { "dpr": 2, "expectedOverlap": 2, "expectedDevicePixels": 4 },
     { "dpr": 3, "expectedOverlap": 2, "expectedDevicePixels": 6 }
-  ]
+  ],
+  "pathCases": {
+    "rOutVariation": {
+      "id": "PATH-ROUT-01",
+      "description": "Past the dock split (gap=20 > s*D), rOutMax=0 vs rOutMax=28 produces distinct facing-corner geometry",
+      "source": { "x": 40, "y": 100, "width": 96, "height": 44 },
+      "target": { "x": 156, "y": 100, "width": 44, "height": 44 },
+      "axis": "x",
+      "gap": 20,
+      "gBreak": 24.2,
+      "sourceRadius": 22,
+      "targetRadius": 22,
+      "dpr": 2,
+      "D": 35.2,
+      "s": 0.48,
+      "rInMax": 16.5,
+      "rOutMaxLow": 0,
+      "rOutMaxHigh": 28,
+      "minCornerShift": 1.5
+    },
+    "splitContinuity": {
+      "id": "PATH-HANDOFF-01",
+      "description": "Sweeping gap across t=s (rIn -> 0 -> rOut) produces continuous neck endpoints and waist with no jump",
+      "source": { "x": 40, "y": 100, "width": 96, "height": 44 },
+      "targetContact": { "x": 136, "y": 100, "width": 44, "height": 44 },
+      "axis": "x",
+      "gBreak": 24.2,
+      "sourceRadius": 22,
+      "targetRadius": 22,
+      "dpr": 2,
+      "config": { "D": 35.2, "s": 0.48, "rInMax": 16.5, "rOutMax": 14.3 },
+      "gaps": [16.5, 16.8, 16.896, 17.0, 17.3],
+      "maxStepDelta": 1.0
+    }
+  }
 }
