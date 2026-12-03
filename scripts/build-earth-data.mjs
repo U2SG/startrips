@@ -118,7 +118,7 @@ async function buildEarthData(root) {
   };
 }
 
-export function earthAssetsPlugin() {
+export function earthAssetsPlugin({ publicRoot, precompressed = true } = {}) {
   let root;
   let generated;
   const getAssets = () => generated ??= buildEarthData(root);
@@ -126,7 +126,7 @@ export function earthAssetsPlugin() {
   return {
     name: "earth-assets",
     configResolved(config) {
-      root = config.root;
+      root = publicRoot ?? config.root;
     },
     resolveId(id) {
       if (id === manifestId) return resolvedManifestId;
@@ -160,7 +160,7 @@ export function earthAssetsPlugin() {
       for (const [path, { source, gzip }] of assets) {
         const fileName = path.slice(1);
         this.emitFile({ type: "asset", fileName, source });
-        this.emitFile({ type: "asset", fileName: `${fileName}.gz`, source: gzip });
+        if (precompressed) this.emitFile({ type: "asset", fileName: `${fileName}.gz`, source: gzip });
       }
       this.info(`Earth startup payloads (excluding worker JS, textures, and headers): ${JSON.stringify(stats)}`);
     },
