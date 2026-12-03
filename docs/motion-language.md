@@ -67,9 +67,9 @@ CSS mirrors in global `:root` of `src/styles/tokens.css`:
 单测校验 CSS 与 TS 同步。Three.js 时间轴沿用 `src/motion/tokens.ts` 的 JS token，不复制数值。
 上面的 easing 继续用于合适的时间过程；它们不是空间弹簧的实现。
 
-## Six motion primitives
+## Seven motion primitives
 
-Everything else is a combination of these six:
+Everything else is a combination of these seven:
 
 1. **fade-through** — small state replacement (`motion-fade-through`).
 2. **lift** — card/interactive surface spatial feedback (`motion-lift`;
@@ -86,6 +86,13 @@ Everything else is a combination of these six:
    `NightFlightPressStyle` / `NightFlightPillButtonStyle`). Only the surface layer
    deforms; glyph, label, and hit geometry stay still, disabled/busy stays flat,
    and reduced motion falls back to brightness/opacity feedback (Tier 0).
+7. **bond** *(Lab only — not used in product yet)* — single-axis surface docking,
+   stretch, and detachment with hysteresis (`src/motion/primitives/bond.ts`,
+   `mobile/ios/Sources/Design/Bond.swift`, shared fixture
+   `src/motion/primitives/bond-fixtures.json`). Renders a single clipped/material
+   glass surface while bonded, releases with the shared springs
+   (`motionTokens.spring` / `NightFlight.gentle`), and skips stretch under
+   reduced motion (Tier 1).
 
 ## Glow discipline
 
@@ -138,5 +145,5 @@ CI 验证契约，逐帧和连续播放验证手感；CI 绿色不能替代画�
 
 - No new `transition: all 0.3s ease` anywhere.
 - No new per-feature duration/easing/spring parameter literals.
-- New motion composes from the six primitives and shared tokens; spatial and timeline drivers follow the six principles above.
+- New motion composes from the seven primitives and shared tokens; spatial and timeline drivers follow the six principles above.
 - The list above is the canonical primitive list; only `motion-fade-through` and `motion-lift` are CSS classes.
