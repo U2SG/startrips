@@ -10,7 +10,8 @@ import { db, pool } from "../db/client";
 import { proposeJournalHotels, signHotelPlan, verifyHotelPlan } from "../itinerary/journal-hotel-tools";
 import type { LocationSearch } from "../location/location-search";
 import { writeDailyJournal } from "../repositories/daily-journal-repository";
-import { createJourneyForAtlas } from "../repositories/journey-repository";
+import { createJourneyForAtlas, getJourneyForAtlas } from "../repositories/journey-repository";
+import { parseJourneyInput } from "../routes/journeys";
 import { previewJournalImport, type DailyJournal } from "../../src/journey/dailyJournal";
 vi.mock("../location/create-location-search", () => ({ createLocationSearch: () => ({ driver: "mock", attribution: null, reverse: vi.fn(),
   search: vi.fn(async () => [{ id: "provider-star", label: "星桥酒店", context: "虚构城，中心路", countryCode: "ZZ", latitude: 10, longitude: 20, category: "tourism:hotel" }]) }) }));
@@ -83,6 +84,36 @@ let foreignMediaId: string;
 const chapters = previewJournalImport("2027-04-03\n23:30 她出发\n18:20 她抵达\n计划公园取消\n长文：" + "沿途记录。".repeat(1200), "2027-04-03");
 function request(path = "", method = "GET", cookie = owner.cookie, body?: unknown) {
   return app.request(`${TEST_ORIGIN}/api/journeys/${journeyId}/journal${path}`, { method, headers: authHeaders(cookie), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+}
+async function stageHotelFixture(count: number, names: string[], context = "Synthetic City", reuseFirst = false) {
+  const journey = (await createJourneyForAtlas(owner.atlasId, owner.userId, {
+    title: "Synthetic hotel route limits", startedOn: "2027-05-01", endedOn: null, note: "", lightColor: "#ffffff",
+    routePoints: Array.from({ length: count }, (_, index) => ({
+      label: reuseFirst && index === 0 ? names[0] : `Stop ${index + 1}`,
+      latitude: 10, longitude: index / 100, isStop: true, occurredAt: null,
+    })),
+  }))!;
+  const source = names.map(name => `We checked in at ${name} in Synthetic City.`).join("\n");
+  const imported = previewJournalImport(`2027-05-01\n${source}`, "2027-05-01");
+  const journal = (await writeDailyJournal(journey.id, owner.atlasId, 0, imported, undefined, imported.map(c => c.id)))!;
+  const hotels = journal.chapters[0].events.map((event, index) => {
+    const name = names[index];
+    const locationIndex = names.indexOf(name);
+    return {
+      eventId: event.id, evidence: event.source, label: name, sourceName: name, searchName: name,
+      context, sourceArea: "", latitude: 10, longitude: reuseFirst ? 0 : 1 + locationIndex,
+      providerId: `synthetic-${locationIndex}`, existingPointId: reuseFirst ? journey.routePoints[0].id : null,
+    };
+  });
+  const url = `${TEST_ORIGIN}/api/journeys/${journey.id}`;
+  const token = signHotelPlan({
+    atlasId: owner.atlasId, journeyId: journey.id, journalRevision: journal.revision,
+    journeyRevision: journey.revision, expires: Date.now() + 60000, hotels,
+  }, serverConfig.authSecret);
+  const apply = () => app.request(`${url}/journal/hotels/apply`, {
+    method: "POST", headers: authHeaders(owner.cookie), body: JSON.stringify({ token, confirmed: true }),
+  });
+  return { journey, journal, url, apply };
 }
 beforeAll(async () => {
   owner = await createAuthenticatedAtlas("journal-owner"); other = await createAuthenticatedAtlas("journal-other");
@@ -269,6 +300,74 @@ describe("private daily journal API and PostgreSQL", () => {
     const staleJourney = signHotelPlan({ ...plan, journalRevision: a.journal.revision + 1 }, serverConfig.authSecret);
     expect((await apply(owner.cookie, { token: staleJourney, confirmed: true })).status).toBe(409);
   });
+  it.each([
+    { count: 61, reuseFirst: false, status: 200 },
+    { count: 62, reuseFirst: false, status: 400 },
+    { count: 64, reuseFirst: false, status: 400 },
+    { count: 64, reuseFirst: true, status: 200 },
+  ])("enforces the route cap with $count points (reuse: $reuseFirst)", async ({ count, reuseFirst, status }) => {
+    const names = reuseFirst ? ["Starbridge Hotel"] : ["Starbridge Hotel", "Valley Hotel", "Summit Inn"];
+    const { journey, journal, url, apply } = await stageHotelFixture(count, names, undefined, reuseFirst);
+    const response = await apply();
+    expect(response.status).toBe(status);
+    const result = await response.json();
+    if (status === 200) {
+      expect(result.journey.routePoints).toHaveLength(64);
+      expect(parseJourneyInput(result.journey)).not.toBeNull();
+    } else {
+      expect(result).toEqual({ error: "HOTEL_POINT_LIMIT" });
+      const stored = await getJourneyForAtlas(journey.id, owner.atlasId);
+      expect(stored?.routePoints).toEqual(journey.routePoints);
+      expect(stored?.revision).toBe(journey.revision);
+      const read = await app.request(`${url}/journal`, { headers: authHeaders(owner.cookie) });
+      expect(await read.json()).toEqual({ journal });
+    }
+  });
+
+  it.each([
+    [119, 119],
+    [120, 120],
+    [121, 121],
+    [200, 500],
+  ])("keeps imported hotel text PATCH-compatible (%i label, %i context)", async (labelLength, contextLength) => {
+    const label = "Starbridge Hotel ".padEnd(labelLength, "x");
+    const context = "x".repeat(contextLength);
+    const { url, apply } = await stageHotelFixture(1, [label, label], context);
+    const response = await apply();
+    expect(response.status).toBe(200);
+    const { journey: saved, journal: imported } = await response.json();
+    expect(saved.routePoints).toHaveLength(2);
+    expect(saved.routePoints[1]).toMatchObject({
+      label: label.slice(0, 120), regionContext: context.slice(0, 120),
+    });
+    expect(imported.chapters[0].events.map((event: { routePointId: string }) => event.routePointId))
+      .toEqual([saved.routePoints[1].id, saved.routePoints[1].id]);
+    const patched = await app.request(url, {
+      method: "PATCH", headers: authHeaders(owner.cookie), body: JSON.stringify(saved),
+    });
+    expect(patched.status).toBe(200);
+  });
+
+  it("keeps the final route point when undoing a hotel import after a route edit", async () => {
+    const { url, apply } = await stageHotelFixture(1, ["Starbridge Hotel"]);
+    const applied = await apply();
+    expect(applied.status).toBe(200);
+    const { journey: saved, journal: imported } = await applied.json();
+    const hotel = saved.routePoints[1];
+    const patched = await app.request(url, {
+      method: "PATCH", headers: authHeaders(owner.cookie), body: JSON.stringify({ ...saved, routePoints: [hotel] }),
+    });
+    expect(patched.status).toBe(200);
+    const batchId = imported.chapters[0].importBatch.id;
+    const undone = await app.request(`${url}/journal/imports/${batchId}/undo`, {
+      method: "POST", headers: authHeaders(owner.cookie), body: JSON.stringify({ baseRevision: imported.revision }),
+    });
+    expect(undone.status).toBe(200);
+    const result = await undone.json();
+    expect(result.journey.routePoints).toMatchObject([{ id: hotel.id }]);
+    expect(result.journal.chapters).toEqual([]);
+  });
+
   it("rechecks named stay attribution when applying signed mixed-purpose plans", async () => {
     for (const [source, stayed, visited] of [
       ["实际：她在虚构城入住星桥酒店，晚餐去了山谷酒店。", "星桥酒店", "山谷酒店"],

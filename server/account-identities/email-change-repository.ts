@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, lte, ne, sql } from "drizzle-orm";
 import {
   accountEmailChangeAudit,
@@ -14,6 +13,7 @@ import {
   verification as authVerification,
 } from "../db/auth-schema";
 import { db } from "../db/client";
+import { newSecret, secretHash } from "./identity-secrets";
 
 export const ACCOUNT_EMAIL_CHANGE_TTL_MS = 30 * 60 * 1000;
 
@@ -74,14 +74,6 @@ type AuditEvent =
   | "cancel"
   | "replace"
   | "expire";
-
-function secretHash(secret: string): string {
-  return createHash("sha256").update(secret, "utf8").digest("hex");
-}
-
-function newSecret(): string {
-  return randomBytes(32).toString("base64url");
-}
 
 function validBearerSecret(value: string): boolean {
   return value.length >= 32 && value.length <= 512;

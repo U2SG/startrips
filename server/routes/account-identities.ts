@@ -37,6 +37,7 @@ import {
 } from "../account-identities/social-providers";
 import { consumePasswordReverificationBudget } from "../account-identities/reverification-rate-limit";
 import { clientAddress } from "../share-rate-limit";
+import { sameOrigin, stringField } from "./account-request";
 import { readJsonObject } from "./json-body";
 
 export type AccountIdentityRouteOptions = {
@@ -83,11 +84,6 @@ type BindCallbackParams = {
   error: string | null;
 };
 
-function sameOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  return origin === serverConfig.appOrigin;
-}
-
 function refusalStatus(error: AccountIdentityError): 400 | 403 | 404 | 409 {
   switch (error.code) {
     case "IDENTITY_ACCOUNT_NOT_FOUND":
@@ -103,15 +99,6 @@ function refusalStatus(error: AccountIdentityError): 400 | 403 | 404 | 409 {
   }
 }
 
-async function requireSession(request: Request) {
-  return await getAuthoritativeSession(request.headers);
-}
-
-function stringField(body: Record<string, unknown>, key: string): string | null {
-  const value = body[key];
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
-
 export function createAccountIdentityRoutes(options: AccountIdentityRouteOptions = {}) {
   const routes = new Hono();
   const usableProviderIds = options.usableProviderIds ?? new Set<string>();
@@ -124,7 +111,7 @@ export function createAccountIdentityRoutes(options: AccountIdentityRouteOptions
   }
 
   routes.get("/", async (context) => {
-    const session = await requireSession(context.req.raw);
+    const session = await getAuthoritativeSession(context.req.raw.headers);
     if (!session) return context.json({ error: "UNAUTHORIZED" }, 401);
     const methods = await listAccountIdentityMethods(session.user.id, usableProviderIds);
     // Read live rather than snapshotting at construction: `link-intents` and
@@ -149,7 +136,7 @@ export function createAccountIdentityRoutes(options: AccountIdentityRouteOptions
 
   routes.post("/reverify/password", async (context) => {
     if (!sameOrigin(context.req.raw)) return context.json({ error: "IDENTITY_ORIGIN_REQUIRED" }, 403);
-    const session = await requireSession(context.req.raw);
+    const session = await getAuthoritativeSession(context.req.raw.headers);
     if (!session) return context.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(() => context.req.json());
     const password = body && stringField(body, "password");
@@ -188,7 +175,7 @@ export function createAccountIdentityRoutes(options: AccountIdentityRouteOptions
 
   routes.post("/link-intents", async (context) => {
     if (!sameOrigin(context.req.raw)) return context.json({ error: "IDENTITY_ORIGIN_REQUIRED" }, 403);
-    const session = await requireSession(context.req.raw);
+    const session = await getAuthoritativeSession(context.req.raw.headers);
     if (!session) return context.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(() => context.req.json());
     const providerId = body && stringField(body, "providerId");
@@ -231,7 +218,7 @@ export function createAccountIdentityRoutes(options: AccountIdentityRouteOptions
 
   routes.post("/link/complete", async (context) => {
     if (!sameOrigin(context.req.raw)) return context.json({ error: "IDENTITY_ORIGIN_REQUIRED" }, 403);
-    const session = await requireSession(context.req.raw);
+    const session = await getAuthoritativeSession(context.req.raw.headers);
     if (!session) return context.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(() => context.req.json());
     const intentToken = body && stringField(body, "intentToken");
@@ -280,7 +267,7 @@ export function createAccountIdentityRoutes(options: AccountIdentityRouteOptions
   // when the provider hands it back.
   routes.post("/providers/:providerId/authorize", async (context) => {
     if (!sameOrigin(context.req.raw)) return context.json({ error: "IDENTITY_ORIGIN_REQUIRED" }, 403);
-    const session = await requireSession(context.req.raw);
+    const session = await getAuthoritativeSession(context.req.raw.headers);
     if (!session) return context.json({ error: "UNAUTHORIZED" }, 401);
     const providerId = context.req.param("providerId");
     const body = await readJsonObject(() => context.req.json());
@@ -372,7 +359,7 @@ export function createAccountIdentityRoutes(options: AccountIdentityRouteOptions
     // that cookie is `SameSite=Lax` -- so there the signed cookie's session is
     // checked against the session table instead. A session cookie that IS
     // present is still compared, on either method.
-    const session = await requireSession(context.req.raw);
+    const session = await getAuthoritativeSession(context.req.raw.headers);
     if (session) {
       if (session.user.id !== bind.userId || session.session.id !== bind.sessionId) {
         return await fail("IDENTITY_ACTION_SESSION_CHANGED");
@@ -460,7 +447,7 @@ export function createAccountIdentityRoutes(options: AccountIdentityRouteOptions
 
   routes.delete("/:accountRecordId", async (context) => {
     if (!sameOrigin(context.req.raw)) return context.json({ error: "IDENTITY_ORIGIN_REQUIRED" }, 403);
-    const session = await requireSession(context.req.raw);
+    const session = await getAuthoritativeSession(context.req.raw.headers);
     if (!session) return context.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(() => context.req.json());
     const reverificationToken = body && stringField(body, "reverificationToken");

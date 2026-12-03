@@ -1,4 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { base64url } from "./identity-secrets";
 
 const PROVIDER_PROOF_CONTEXT = "startrips-provider-identity-proof-v1";
 export const PROVIDER_IDENTITY_PROOF_MAX_AGE_MS = 5 * 60 * 1000;
@@ -20,10 +21,6 @@ export type ProviderIdentityProof = {
   issuedAt: number;
   expiresAt: number;
 };
-
-function base64url(value: Buffer | string): string {
-  return Buffer.from(value).toString("base64url");
-}
 
 function signature(secret: string, encodedPayload: string): Buffer {
   return createHmac("sha256", secret)

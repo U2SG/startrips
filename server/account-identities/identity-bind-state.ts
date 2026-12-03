@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { safeReturnPath, validProviderId } from "./identity-policy";
+import { base64url } from "./identity-secrets";
 
 /**
  * #349: the server-held half of an explicit provider bind.
@@ -42,10 +43,6 @@ export type IdentityBindState = {
   issuedAt: number;
   expiresAt: number;
 };
-
-function base64url(value: Buffer | string): string {
-  return Buffer.from(value).toString("base64url");
-}
 
 function signature(secret: string, encodedPayload: string): Buffer {
   return createHmac("sha256", secret)
