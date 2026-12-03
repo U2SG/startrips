@@ -147,7 +147,7 @@ async function installOwnerApi(page, journeyRows = journeys, homePeriods = [HIST
   // Exercise the real city-label projection/arbitration with one deterministic
   // GeoNames-shaped city at Home. The production dataset/collision budget is
   // covered elsewhere; this lane owns the interaction boundary itself.
-  await page.route("**/earth/cities.json", (route) => route.fulfill({
+  await page.route(/\/earth\/(?:cities|generated\/city-capitals\.[0-9a-f]+)\.json$/, (route) => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify(CITY_FIXTURE),
   }));
   const session = {

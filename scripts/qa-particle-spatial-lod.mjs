@@ -41,6 +41,11 @@ const context = await browser.newContext({
 const page = await context.newPage();
 const consoleErrors = [];
 const pageErrors = [];
+const earthRequests = new Set();
+page.on("request", (request) => {
+  const { pathname } = new URL(request.url());
+  if (pathname.startsWith("/earth/")) earthRequests.add(pathname);
+});
 page.on("console", (message) => {
   if (message.type() === "error") consoleErrors.push(message.text());
 });
@@ -58,6 +63,11 @@ try {
   await page.waitForTimeout(250);
 
   const one = await setZoom(page, 1);
+  const startupRequests = [...earthRequests];
+  if (startupRequests.some((path) => /(?:cities\.json|\.geojson|land-mask\.|coastline-rings\.)/.test(path))) {
+    throw new Error(`Unexpected Earth startup requests: ${JSON.stringify(startupRequests)}`);
+  }
+
   const twoZoom = await setZoom(page, 2);
   const twoExpected = Math.max(1, Math.floor(twoZoom.particleRefinementCap * 0.2));
   const two = await waitForRefinement(page, twoExpected);
@@ -65,8 +75,89 @@ try {
   const threeExpected = Math.max(two.particleRefinementCount + 1, Math.floor(threeZoom.particleRefinementCap * 0.9));
   const three = await waitForRefinement(page, threeExpected);
 
+  // Compare the generated data to the original browser Canvas pipeline.
+  // Skia versions may classify a small number of antialiased boundary cells
+  // differently; the source, sampling sequence, and geometry remain the same.
+  const parity = await page.evaluate(async () => {
+    const [
+      { earthAssets, loadEarthAsset },
+      {
+        PARTICLE_BASE_LAND_SOURCE, PARTICLE_REFINEMENT_LAND_SOURCE, COASTLINE_LOD_VERTEX_BUDGET,
+        rasterizeLandMask, readLandPolygons, sampleGlobalLandPositions,
+      },
+      { buildSphericalRingSegments, GEOGRAPHIC_SURFACE_RADIUS },
+      { QUALITY_PROFILE },
+    ] = await Promise.all([
+      import("/src/scene/earthAssetLoader.ts"),
+      import("/src/scene/earthLandData.ts"),
+      import("/src/scene/geo.ts"),
+      import("/src/scene/renderBudget.ts"),
+    ]);
+    const rasterize = async ({ path, maskWidth, maskHeight }) => {
+      const response = await fetch(path);
+      if (!response.ok) throw new Error(`Missing reference geometry: ${path}`);
+      const polygons = readLandPolygons(await response.json());
+      const canvas = document.createElement("canvas");
+      canvas.width = maskWidth;
+      canvas.height = maskHeight;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      return { mask: rasterizeLandMask(context, polygons, maskWidth, maskHeight), rings: polygons.flat() };
+    };
+    const [base, refinement, binaryMask] = await Promise.all([
+      rasterize(PARTICLE_BASE_LAND_SOURCE),
+      rasterize(PARTICLE_REFINEMENT_LAND_SOURCE),
+      loadEarthAsset({ kind: "mask", path: earthAssets.refinementMask }),
+    ]);
+    if (binaryMask?.length !== refinement.mask.length) throw new Error("Missing or invalid refinement mask");
+    let differentCells = 0;
+    for (let index = 0; index < binaryMask.length; index += 1) {
+      let difference = binaryMask[index] ^ refinement.mask[index];
+      while (difference) {
+        difference &= difference - 1;
+        differentCells += 1;
+      }
+    }
+    const refinementCoverageDifference = differentCells / (
+      PARTICLE_REFINEMENT_LAND_SOURCE.maskWidth * PARTICLE_REFINEMENT_LAND_SOURCE.maskHeight
+    );
+
+    const positionKey = (positions, index) => (
+      `${positions[index].toFixed(6)}:${positions[index + 1].toFixed(6)}:${positions[index + 2].toFixed(6)}`
+    );
+    const particleOverlap = {};
+    for (const [quality, { particleCount }] of Object.entries(QUALITY_PROFILE)) {
+      const { maskWidth, maskHeight } = PARTICLE_BASE_LAND_SOURCE;
+      const { positions } = sampleGlobalLandPositions(base.mask, maskWidth, maskHeight, particleCount);
+      const binary = await loadEarthAsset({ kind: "positions", path: earthAssets.particles[quality] });
+      if (binary?.length !== positions.length) throw new Error(`Invalid particle count for ${quality}`);
+      const expected = new Set();
+      for (let index = 0; index < positions.length; index += 3) expected.add(positionKey(positions, index));
+      let overlap = 0;
+      for (let index = 0; index < binary.length; index += 3) {
+        if (expected.has(positionKey(binary, index))) overlap += 1;
+      }
+      particleOverlap[quality] = overlap / particleCount;
+    }
+
+    const coastlineMatch = {};
+    for (const [lod, path] of Object.entries(earthAssets.coastline)) {
+      const detailed = lod === "detailedMid";
+      const expected = buildSphericalRingSegments(
+        detailed ? refinement.rings : base.rings,
+        GEOGRAPHIC_SURFACE_RADIUS,
+        COASTLINE_LOD_VERTEX_BUDGET[detailed ? "mid" : lod],
+      );
+      const binary = await loadEarthAsset({ kind: "positions", path });
+      coastlineMatch[lod] = binary?.length === expected.length
+        && binary.every((value, index) => Math.abs(value - expected[index]) <= 1e-7);
+    }
+    return { refinementCoverageDifference, particleOverlap, coastlineMatch };
+  });
+
   const result = {
     baseUrl,
+    startupRequests,
+    parity,
     focus,
     one: {
       zoom: one.zoom,
@@ -112,6 +203,9 @@ try {
     || !regionNearFocus
     || !bounded
     || !three.particleLandSource.includes("ne_50m_land.geojson@50m;mask=1440x720")
+    || parity.refinementCoverageDifference > 0.001
+    || Object.values(parity.particleOverlap).some((overlap) => overlap < 0.995)
+    || Object.values(parity.coastlineMatch).some((match) => !match)
     || consoleErrors.length > 0
     || pageErrors.length > 0
   ) {

@@ -265,17 +265,27 @@ export function selectCityCandidates(
   return result;
 }
 
-let cityCache: { cities: CityPoint[] } | null = null;
+const cityCache = new Map<string, Promise<{ cities: CityPoint[] }>>();
 
-export async function loadCityTiers(
-  fetcher: typeof fetch = fetch,
-): Promise<{ cities: CityPoint[] }> {
-  if (cityCache) return cityCache;
-  const response = await fetcher("/earth/cities.json", { cache: "force-cache" });
-  if (!response.ok) {
-    throw new Error("City label data is unavailable");
+export function loadCityTiers(path = "/earth/cities.json"): Promise<{ cities: CityPoint[] }> {
+  let request = cityCache.get(path);
+  if (!request) {
+    request = fetch(path, { cache: "force-cache" }).then(async (response) => {
+      if (!response.ok) throw new Error("City label data is unavailable");
+      return { cities: parseCityList(await response.json()) };
+    }).catch((error) => {
+      cityCache.delete(path);
+      throw error;
+    });
+    cityCache.set(path, request);
   }
-  const payload = await response.json();
-  cityCache = { cities: parseCityList(payload as { cities?: unknown }) };
-  return cityCache;
+  return request;
+}
+
+/** Keep already visible capitals eligible for the existing persistence bonus. */
+export function retainLoadedCapitalCities(capitals: readonly CityPoint[], cities: readonly CityPoint[]) {
+  const key = ({ name, localizedName, latitude, longitude, population, rank }: CityPoint) =>
+    JSON.stringify([name, localizedName, latitude, longitude, population, rank]);
+  const loaded = new Map(capitals.map((city) => [key(city), city]));
+  return cities.map((city) => city.rank <= 1 ? loaded.get(key(city)) ?? city : city);
 }

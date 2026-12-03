@@ -117,6 +117,7 @@
     "yauzl": "^3.4.0"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "0.1.100",
     "@types/geojson": "^7946.0.16",
     "@types/node": "^26.2.0",
     "@types/nodemailer": "^8.0.1",
