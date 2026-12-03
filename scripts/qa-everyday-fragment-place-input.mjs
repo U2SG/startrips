@@ -2,8 +2,9 @@
 // This module stays separate from qa-home-base-context.mjs so the parallel
 // Home/Atlas owner keeps sole ownership of that shared regression body.
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { CLASSIC_PREFERENCES, qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 const CURRENT_HOME = {
   id: "11111111-aaaa-4111-8111-111111111111",
   label: "北京",
@@ -161,34 +162,15 @@ async function installOwnerApi(page) {
     }
     return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
   });
-  await page.route("**/api/account-preferences/media-presentation", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify({ style: "classic" }),
-  }));
-  await page.route("**/api/account-preferences/earth-experience", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ earthExperience: "default", revision: 0, updatedAt: null }),
-  }));
-  await page.route("**/api/atlases/current", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ atlas: { id: "qa-atlas", title: "QA Atlas", dedication: "同行记忆" }, role: "owner" }),
-  }));
-  await page.route("**/api/journeys", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ journeys: [] }),
-  }));
-  await page.route("**/api/home-bases/dismissal", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ dismissals: [] }),
-  }));
-  await page.route("**/api/home-bases", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ periods: [CURRENT_HOME] }),
-  }));
+  await stubApi(page, {
+    preferences: CLASSIC_PREFERENCES,
+    atlas: { atlas: { id: "qa-atlas", title: "QA Atlas", dedication: "同行记忆" }, role: "owner" },
+    journeys: [],
+    homeBases: {
+      dismissals: [],
+      periods: [CURRENT_HOME],
+    },
+  });
 
   return { fragments, heldSearchRoutes };
 }
@@ -264,7 +246,7 @@ async function assertTouchTargets(viewport, name) {
   await page.close();
 }
 
-try {
+await runLane("everyday-fragment-place-input", async () => {
   const owner = await openFragmentForm({ width: 1280, height: 860 });
   const { page, list, fragments, heldSearchRoutes, pageErrors } = owner;
   let form = owner.form;
@@ -384,12 +366,10 @@ try {
 
   await assertTouchTargets({ width: 390, height: 844 }, "portrait");
   await assertTouchTargets({ width: 844, height: 390 }, "landscape");
-} catch (error) {
-  console.log(JSON.stringify({ checks }, null, 2));
-  throw error;
-} finally {
-  await browser.close();
-}
+}, {
+  browser,
+  checks,
+  evidence: () => ({ checks }),
+});
 
-console.log(JSON.stringify({ checks }, null, 2));
 if (failed) process.exit(1);

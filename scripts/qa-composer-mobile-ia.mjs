@@ -17,8 +17,9 @@
 // check stays a manual gap and is recorded as one rather than claimed here.
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { qaOrigin, runLane } from "./qa-harness/index.mjs";
 
-const baseUrl = process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const baseUrl = qaOrigin("QA_BASE_URL");
 const results = [];
 let failed = false;
 
@@ -257,7 +258,7 @@ async function exerciseRecordedTrackKeyboard(page, label, { mobileTask = false }
 
 const browser = await launchQaBrowser();
 
-try {
+await runLane("composer-mobile-ia", async () => {
   for (const viewport of VIEWPORTS) {
     const run = await openComposer(browser, viewport);
     const { page } = run;
@@ -632,9 +633,7 @@ try {
   } finally {
     await desktop.context.close();
   }
-} finally {
-  await browser.close();
-}
+}, { browser, checks: results, reportOnSuccess: false });
 
 await mkdir("artifacts/composer-mobile-ia", { recursive: true });
 await writeFile("artifacts/composer-mobile-ia/results.json", `${JSON.stringify({

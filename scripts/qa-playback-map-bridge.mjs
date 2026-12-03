@@ -1,9 +1,9 @@
 // #465 / ST-126. Real presentation, readiness and intent races; GitHub CI only.
 import assert from "node:assert/strict";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { ONE_PIXEL_GIF as image, qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
-const image = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
+const origin = qaOrigin();
 const browser = await launchQaBrowser();
 const reports = [];
 
@@ -45,13 +45,13 @@ async function open({ mobile = false, viewport = null, reduced = false, video = 
     });
     observer.observe(document, { attributes: true, childList: true, subtree: true });
   }, { interrupt });
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "null" }));
-  await page.route("**/api/uploads/assets/*/read-url", (route) => route.fulfill({ status: 200,
-    contentType: "application/json", body: JSON.stringify({
+  await stubApi(page, {
+    session: null,
+    assets: (route) => ({
       url: video && route.request().url().includes("st109-p1-m0") ? `${origin}/demo-media/east-star-orbit.webm` : image,
       expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     }),
-  }));
+  });
   const query = new URLSearchParams({ qaState: "journey-playback", qaMode: "continuity",
     qaReduceMotion: reduced ? "1" : "0", qaMapBridgeVideo: video ? "1" : "0", qaMapBridgeNearby: nearby ? "1" : "0" });
   await page.goto(`${origin}/?${query}`, { waitUntil: "domcontentloaded" });
@@ -60,7 +60,7 @@ async function open({ mobile = false, viewport = null, reduced = false, video = 
   return { page, errors };
 }
 
-try {
+await runLane("playback-map-bridge", async () => {
   const layouts = [
     { name: "desktop", viewport: { width: 1280, height: 800 } },
     { name: "portrait", viewport: { width: 390, height: 844 } },
@@ -136,7 +136,8 @@ try {
     assert.deepEqual(errors, []);
     reports.push({ video: "presentable frame, single transport" });
   } finally { await page.close(); }
-} finally {
-  await browser.close();
-}
-console.log(JSON.stringify({ lane: "qa-playback-map-bridge", reports }, null, 2));
+}, {
+  browser,
+  checks: reports,
+  evidence: () => ({ lane: "qa-playback-map-bridge", reports }),
+});

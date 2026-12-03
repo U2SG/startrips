@@ -31,8 +31,9 @@
 import { mkdir } from "node:fs/promises";
 import { launchQaBrowser } from "./qa-browser.mjs";
 import { setParticleZoom } from "./qa-particle-zoom.mjs";
+import { qaOrigin, stubApi } from "./qa-harness/index.mjs";
 
-const baseUrl = process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const baseUrl = qaOrigin("QA_BASE_URL");
 
 // A surface point projects exactly onto the silhouette at the limb, so on top
 // of the exact off-axis allowance the budget only has to absorb the 0.01px the
@@ -511,11 +512,7 @@ page.on("console", (message) => {
   if (message.type() === "error") consoleErrors.push(message.text());
 });
 page.on("pageerror", (error) => pageErrors.push(error.message));
-await page.route("**/api/auth/get-session", (route) => route.fulfill({
-  status: 200,
-  contentType: "application/json",
-  body: "null",
-}));
+await stubApi(page, { session: null });
 
 const failures = [];
 let checks = 0;

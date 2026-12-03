@@ -17,9 +17,9 @@
 // notch or home indicator (env() is 0 here), and the software keyboard. Those
 // need a real device.
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { ONE_PIXEL_GIF, qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
-const ONE_PIXEL_GIF = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
+const origin = qaOrigin();
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 // .auth-password-toggle in src/styles/auth-gate.css: resting #8f9c97, hover #d0d8d4.
@@ -53,16 +53,10 @@ async function openPage(path, { mobile }) {
     if (message.type() === "error") consoleErrors.push(message.text());
   });
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: "null",
-  }));
-  await page.route("**/api/uploads/assets/*/read-url", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ url: ONE_PIXEL_GIF, expiresAt: "2027-01-01T00:00:00.000Z" }),
-  }));
+  await stubApi(page, {
+    session: null,
+    assets: { url: ONE_PIXEL_GIF, expiresAt: "2027-01-01T00:00:00.000Z" },
+  });
   await page.goto(`${origin}${path}`, { waitUntil: "domcontentloaded" });
   return { page, consoleErrors, pageErrors };
 }
@@ -84,7 +78,7 @@ function recordRuntimeErrors(name, opened, { consoleFails }) {
 const readColor = (page, selector) => page.locator(selector).first()
   .evaluate((element) => getComputedStyle(element).color);
 
-try {
+await runLane("mobile-native", async () => {
   // 1. Phone, signed out: the auth gate.
   {
     const opened = await openPage("/", { mobile: true });
@@ -346,12 +340,6 @@ try {
       await page.close();
     }
   }
-} catch (error) {
-  console.log(JSON.stringify(checks, null, 2));
-  throw error;
-} finally {
-  await browser.close();
-}
+}, { browser, checks });
 
-console.log(JSON.stringify(checks, null, 2));
 if (failed) process.exitCode = 1;

@@ -3,8 +3,9 @@
 // opacity, motion tokens or shader behavior.
 import { launchQaBrowser } from "./qa-browser.mjs";
 import { setParticleZoom } from "./qa-particle-zoom.mjs";
+import { qaOrigin, runLane } from "./qa-harness/index.mjs";
 
-const baseUrl = process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const baseUrl = qaOrigin("QA_BASE_URL");
 const VIEWPORT = { width: 1200, height: 800 };
 const TARGET_ZOOM = 2.7;
 const CSS_SIZE_TOLERANCE_PX = 0.01;
@@ -121,7 +122,7 @@ function byId(capture) {
   return new Map((capture.attention?.layers ?? []).map((layer) => [layer.id, layer]));
 }
 
-try {
+await runLane("attention-hierarchy", async () => {
   const captures = [];
   for (const dpr of [1, 2, 3]) {
     const capture = await captureAtDpr(dpr);
@@ -214,8 +215,6 @@ try {
     })),
     failed,
   }, null, 2));
-} finally {
-  await browser.close();
-}
+}, { browser, checks: results, reportOnSuccess: false });
 
 if (failed) process.exitCode = 1;

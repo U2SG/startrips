@@ -19,8 +19,9 @@
 // (the stub answers instantly), and Story fullscreen media playback, which
 // needs a decodable video the stub does not serve.
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { VIEWPORTS, qaOrigin } from "./qa-harness/index.mjs";
 
-const baseUrl = process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const baseUrl = qaOrigin("QA_BASE_URL");
 // 43 base64url characters: the shape `generateShareToken()` produces.
 const TOKEN = "qaGuestShareToken0000000000000000000000000A";
 const shareUrl = (fragment = TOKEN) => new URL(`/share#${fragment}`, baseUrl).toString();
@@ -39,12 +40,6 @@ const QA_DETAIL_STYLE = {
 // #194 shared layout contract, copied here on purpose: this lane must fail if
 // the app's own query drifts away from the one the mobile mode is defined by.
 const COMPACT_MOBILE_MEDIA_QUERY = "(max-width: 760px), (max-width: 960px) and (max-height: 480px) and (any-pointer: coarse)";
-
-const VIEWPORTS = [
-  { name: "desktop", width: 1280, height: 800, compact: false },
-  { name: "portrait-phone", width: 390, height: 844, compact: true },
-  { name: "phone-landscape", width: 932, height: 430, compact: true },
-];
 
 /** Owner affordances, by the copy each one renders. None may exist for a guest. */
 const FORBIDDEN_CONTROL_TEXT = [

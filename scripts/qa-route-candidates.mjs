@@ -3,8 +3,9 @@
 // routing/API boundary is fixture-owned, so no personal Journey is published.
 import fs from "node:fs/promises";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { qaOrigin } from "./qa-harness/index.mjs";
 
-const baseUrl = process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const baseUrl = qaOrigin("QA_BASE_URL");
 const artifactDir = "artifacts/route-candidates";
 const style = {
   version: 8,

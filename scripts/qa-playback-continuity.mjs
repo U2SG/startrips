@@ -27,9 +27,9 @@
 // It tunes nothing: the density grammar and the beat order are the product
 // decision, and this only grades the shipped ones.
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { ONE_PIXEL_GIF as onePixelGif, qaOrigin, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
-const onePixelGif = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
+const origin = qaOrigin();
 const tinyVideo = "/demo-media/east-star-orbit.webm";
 
 /**
@@ -169,11 +169,7 @@ async function open({ viewport, reduceMotion = true, readUrl = null, holdRead = 
     }, 20);
   });
 
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: "null",
-  }));
+  await stubApi(page, { session: null });
   await page.route("**/api/uploads/assets/*/read-url", async (route) => {
     readAttempts.push(route.request().url());
     // A held read keeps that asset loading until the caller releases it.
@@ -1120,11 +1116,7 @@ await exerciseMixedVideoCloseReopen({ expireCachedRead: true });
     if (message.type() === "error") consoleErrors.push(message.text());
   });
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: "null",
-  }));
+  await stubApi(page, { session: null });
   const query = new URLSearchParams({
     qaState: "journey-playback",
     qaMode: "route-provenance",

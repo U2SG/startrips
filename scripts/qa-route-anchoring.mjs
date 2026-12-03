@@ -4,8 +4,9 @@
 // growing with magnification. Screenshots prove nothing here; numbers do.
 import { launchQaBrowser } from "./qa-browser.mjs";
 import { setParticleZoom } from "./qa-particle-zoom.mjs";
+import { qaOrigin, stubApi } from "./qa-harness/index.mjs";
 
-const baseUrl = process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const baseUrl = qaOrigin("QA_BASE_URL");
 // The reported US Southwest reproduction, framed on its own centre.
 const routeId = "qa-route-southwest";
 const focus = { lat: 36.1, lon: -116.4 };
@@ -711,11 +712,7 @@ page.on("console", (message) => {
   if (message.type() === "error") consoleErrors.push(message.text());
 });
 page.on("pageerror", (error) => pageErrors.push(error.message));
-await page.route("**/api/auth/get-session", (route) => route.fulfill({
-  status: 200,
-  contentType: "application/json",
-  body: "null",
-}));
+await stubApi(page, { session: null });
 
 const failures = [];
 

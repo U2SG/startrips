@@ -1,10 +1,11 @@
 // #291 - Route Point activation must reveal one truthful Atlas context surface
 // before Story, without becoming a camera owner or inventing media locations.
 import { launchQaBrowser } from "./qa-browser.mjs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { hasPublishedDiveReveal, nextDiveFixtureInput } from "./qa-earth-dive-input.mjs";
+import { fixtureJourney, qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 const journeyId = "qa-context-journey";
 const photoPointId = "qa-context-photo";
 const secondPhotoPointId = "qa-context-photo-b";
@@ -27,20 +28,11 @@ const paintedDetailStyle = {
   }],
 };
 
-const journey = {
+const journey = fixtureJourney({
   id: journeyId,
-  atlasId: "qa-atlas",
   title: "维港的一天",
   startedOn: "2026-04-06",
-  endedOn: null,
-  note: "",
-  lightColor: "#77c8c2",
-  lightEffect: null,
   coverMediaAssetId: photoAssetId,
-  revision: 1,
-  createdByUserId: "qa-user",
-  createdAt: "2026-04-06T00:00:00.000Z",
-  updatedAt: "2026-04-06T00:00:00.000Z",
   routePoints: [
     {
       id: photoPointId,
@@ -116,7 +108,7 @@ const journey = {
       sortOrder: 2, uploadedByUserId: "qa-user", createdAt: "2026-04-06T10:31:00.000Z",
     },
   ],
-};
+});
 
 const siblingJourney = {
   ...journey,
@@ -353,23 +345,12 @@ const sameCoordinateRoutePoints = [
   sameCoordinatePoint("qa-same-coordinate-08", 7, 22.2902, 114.1624, "出口"),
 ];
 
-const sameCoordinateJourney = {
+const sameCoordinateJourney = fixtureJourney({
   id: sameCoordinateJourneyId,
-  atlasId: "qa-atlas",
   title: "同一坐标的两段路线点上下文",
   startedOn: "2026-04-06",
-  endedOn: null,
-  note: "",
-  lightColor: "#77c8c2",
-  lightEffect: null,
-  coverMediaAssetId: null,
-  revision: 1,
-  createdByUserId: "qa-user",
-  createdAt: "2026-04-06T00:00:00.000Z",
-  updatedAt: "2026-04-06T00:00:00.000Z",
   routePoints: sameCoordinateRoutePoints,
-  media: [],
-};
+});
 
 // #340/ST-119: bounded local-zoom matrix. These fixtures reuse the production
 // Particle route/context path while varying truthful geography: a dense
@@ -500,27 +481,18 @@ const crossReadingAId = "qa-cross-reading-a";
 const crossReadingBId = "qa-cross-reading-b";
 const crossReadingCId = "qa-cross-reading-c";
 const crossReadingTargetNote = "只是在这里读到第二段文字，不改变刚才的观察位置。";
-const crossReadingJourney = {
+const crossReadingJourney = fixtureJourney({
   id: crossReadingJourneyId,
-  atlasId: "qa-atlas",
   title: "跨路线点临时阅读",
   startedOn: "2026-05-01",
   endedOn: "2026-05-03",
-  note: "",
-  lightColor: "#77c8c2",
-  lightEffect: null,
-  coverMediaAssetId: null,
-  revision: 1,
-  createdByUserId: "qa-user",
-  createdAt: "2026-05-01T00:00:00.000Z",
   updatedAt: "2026-05-03T00:00:00.000Z",
   routePoints: [
     { id: crossReadingAId, journeyId: crossReadingJourneyId, sortOrder: 0, latitude: 22.28, longitude: 114.15, label: "来源 A", isStop: true, occurredAt: "2026-05-01T09:00:00.000Z", note: "A 的记录", createdAt: "2026-05-01T09:00:00.000Z" },
     { id: crossReadingBId, journeyId: crossReadingJourneyId, sortOrder: 1, latitude: 22.29, longitude: 114.16, label: "阅读目标 B", isStop: false, occurredAt: "2026-05-02T09:00:00.000Z", note: crossReadingTargetNote, createdAt: "2026-05-02T09:00:00.000Z" },
     { id: crossReadingCId, journeyId: crossReadingJourneyId, sortOrder: 2, latitude: 22.30, longitude: 114.17, label: "来源 C", isStop: true, occurredAt: "2026-05-03T09:00:00.000Z", note: "C 的记录", createdAt: "2026-05-03T09:00:00.000Z" },
   ],
-  media: [],
-};
+});
 
 const cardQaOutput = "artifacts/route-point-context";
 await mkdir(cardQaOutput, { recursive: true });
@@ -537,16 +509,10 @@ function record(name, data, condition) {
 }
 
 async function stubAtlasApi(page, journeysPayload = [siblingJourney, journey]) {
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: "null",
-  }));
-  await page.route("**/api/journeys", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ journeys: journeysPayload }),
-  }));
+  await stubApi(page, {
+    session: null,
+    journeys: journeysPayload,
+  });
   await page.route("**/api/media-evidence/*", (route) => {
     const assetId = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1) ?? "");
     const precise = assetId === photoAssetId;
@@ -1296,7 +1262,7 @@ async function findBlankDetailPoint(page, drag = false) {
   return target;
 }
 
-try {
+await runLane("route-point-context", async () => {
   // Grade real pointer/keyboard interaction against whichever active-Journey
   // Route Point the current real camera actually exposes. Route Point context
   // must not require QA to move the product camera to an otherwise off-screen
@@ -3558,16 +3524,11 @@ try {
     await cardPage.screenshot({ path: `${cardQaOutput}/${cardCase.name}-returned.png` });
     await cardPage.close();
   }
-} catch (error) {
-  // The accumulated checks are this lane's only diagnostic record; a thrown
-  // step must not take them down with it (#437). Print first, then rethrow so
-  // the original failure and the non-zero exit are unchanged.
-  console.log(JSON.stringify({ checks }, null, 2));
-  throw error;
-} finally {
-  await writeFile(`${cardQaOutput}/results.json`, JSON.stringify({ checks }, null, 2));
-  await browser.close();
-}
+}, {
+  browser,
+  checks,
+  evidence: () => ({ checks }),
+  evidencePath: `${cardQaOutput}/results.json`,
+});
 
-console.log(JSON.stringify({ checks }, null, 2));
 if (failed) process.exit(1);

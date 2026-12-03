@@ -55,8 +55,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { launchQaBrowser } from "./qa-browser.mjs";
 import { bounded, settledBookSnapshot, flightBookSnapshot, waitForBookSnapshot } from "./qa-journey-book-readout.mjs";
 import { verifyBookReadoutRaces } from "./qa-journey-book-readout-browser.mjs";
+import { qaOrigin, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 const artifactDir = "artifacts/journey-book-3d";
 const SHEETS = 40;
 const FACES = 80;
@@ -172,9 +173,7 @@ async function openSession(browser, name, contextOptions) {
   const pageErrors = [];
   page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: "null",
-  }));
+  await stubApi(page, { session: null });
   await page.route("**/api/uploads/assets/*/read-url", (route) => {
     const id = /\/assets\/([^/]+)\/read-url/.exec(new URL(route.request().url()).pathname)?.[1] ?? "";
     const index = Number.parseInt(id.slice(-12), 10) - FIRST_ASSET;

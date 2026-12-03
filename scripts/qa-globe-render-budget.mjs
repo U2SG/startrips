@@ -2,8 +2,9 @@
 // #88 - visited-imprint field stays bounded and captures real visual evidence.
 import { mkdirSync } from "node:fs";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { CLASSIC_PREFERENCES, fixtureJourney, qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const origin = qaOrigin("QA_BASE_URL");
 const imprintArtifactDir = "artifacts/visited-imprint";
 const browser = await launchQaBrowser({
   headless: true,
@@ -19,48 +20,29 @@ function record(name, data, condition) {
 }
 
 const degradedControlJourneys = [
-  {
+  fixtureJourney({
     id: "qa-degraded-a",
-    atlasId: "qa-atlas",
     title: "QA DEGRADED COAST",
     startedOn: "2026-09-01",
-    endedOn: null,
     note: "Particle Earth failure must not strand the journey.",
-    lightColor: "#77c8c2",
-    lightEffect: null,
-    coverMediaAssetId: null,
-    revision: 1,
-    createdByUserId: "qa-user",
-    createdAt: "2026-09-01T00:00:00.000Z",
-    updatedAt: "2026-09-01T00:00:00.000Z",
     routePoints: [{
       id: "qa-degraded-point-a", journeyId: "qa-degraded-a", sortOrder: 0,
       latitude: 22.5431, longitude: 114.0579, label: "Shenzhen", isStop: true,
       occurredAt: null, note: null, createdAt: "2026-09-01T00:00:00.000Z",
     }],
-    media: [],
-  },
-  {
+  }),
+  fixtureJourney({
     id: "qa-degraded-b",
-    atlasId: "qa-atlas",
     title: "QA DEGRADED HARBOR",
     startedOn: "2026-09-02",
-    endedOn: null,
     note: "User controls remain the recovery path.",
     lightColor: "#e8a87c",
-    lightEffect: null,
-    coverMediaAssetId: null,
-    revision: 1,
-    createdByUserId: "qa-user",
-    createdAt: "2026-09-02T00:00:00.000Z",
-    updatedAt: "2026-09-02T00:00:00.000Z",
     routePoints: [{
       id: "qa-degraded-point-b", journeyId: "qa-degraded-b", sortOrder: 0,
       latitude: 22.2819, longitude: 114.1589, label: "Hong Kong", isStop: true,
       occurredAt: null, note: null, createdAt: "2026-09-02T00:00:00.000Z",
     }],
-    media: [],
-  },
+  }),
 ];
 
 async function checkDegradedProductControls(failure) {
@@ -98,21 +80,11 @@ async function checkDegradedProductControls(failure) {
     }
     await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
   });
-  await page.route("**/api/account-preferences/media-presentation", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify({ style: "classic" }),
-  }));
-  await page.route("**/api/account-preferences/earth-experience", (route) => route.fulfill({
-    status: 200, contentType: "application/json",
-    body: JSON.stringify({ earthExperience: "default", revision: 0, updatedAt: null }),
-  }));
-  await page.route("**/api/atlases/current", (route) => route.fulfill({
-    status: 200, contentType: "application/json",
-    body: JSON.stringify({ atlas: { id: "qa-atlas", title: "QA Atlas", dedication: "QA" }, role: "owner" }),
-  }));
-  await page.route("**/api/journeys", (route) => route.fulfill({
-    status: 200, contentType: "application/json",
-    body: JSON.stringify({ journeys: degradedControlJourneys }),
-  }));
+  await stubApi(page, {
+    preferences: CLASSIC_PREFERENCES,
+    atlas: { atlas: { id: "qa-atlas", title: "QA Atlas", dedication: "QA" }, role: "owner" },
+    journeys: degradedControlJourneys,
+  });
   await page.goto(
     `${origin}/?qaState=atlas-gateway&qaMode=globe-chrome&qaParticleEarthFailure=${failure}`,
     { waitUntil: "domcontentloaded" },
@@ -401,7 +373,7 @@ async function captureImprintStage(stage) {
   return { context, page, errors, state };
 }
 
-try {
+await runLane("globe-render-budget", async () => {
   await checkParticleBackendDegradation();
   await checkRouteReuse();
   for (const fixture of [
@@ -528,8 +500,6 @@ try {
         < imprintStages[1].visitedImprintJourneyContributions
       && imprintStages[1].visitedImprintJourneyContributions
         < imprintStages[2].visitedImprintJourneyContributions);
-} finally {
-  await browser.close();
-}
+}, { browser, checks: results, reportOnSuccess: false });
 
 if (failed) process.exitCode = 1;

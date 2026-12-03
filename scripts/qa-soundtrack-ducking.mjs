@@ -30,11 +30,11 @@
 //    actually got there - which is exactly how a restore once reported the
 //    ducked level it started from.
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { ONE_PIXEL_GIF as onePixelGif, qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 // A real, checked-in clip the preview server can serve and play.
 const PLAYABLE_VIDEO = "/demo-media/east-star-orbit.webm";
-const onePixelGif = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
 const MIXED_VIDEO_ASSET_ID = "00000000-0000-4000-8000-000000000152";
 const DUCK_FACTOR = 0.3;
 // Arrival is judged against the level the assertion names, so this tolerance
@@ -180,9 +180,7 @@ async function stepMedia(page, key) {
 
 async function openStory() {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: "null",
-  }));
+  await stubApi(page, { session: null });
   await page.route("**/api/uploads/assets/*/read-url", (route) => {
     const id = /\/assets\/([^/]+)\/read-url/.exec(new URL(route.request().url()).pathname)?.[1];
     return route.fulfill({
@@ -215,7 +213,7 @@ async function openStory() {
   return page;
 }
 
-try {
+await runLane("soundtrack-ducking", async () => {
   const page = await openStory();
   try {
     {
@@ -425,14 +423,6 @@ try {
   } finally {
     await immersivePage.close();
   }
-} catch (error) {
-  // The accumulated checks are this lane's only diagnostic record; a thrown
-  // step must not take them down with it. Print first, then rethrow unchanged.
-  console.log(JSON.stringify(checks, null, 2));
-  throw error;
-} finally {
-  await browser.close();
-}
+}, { browser, checks });
 
-console.log(JSON.stringify(checks, null, 2));
 if (failed) process.exit(1);
