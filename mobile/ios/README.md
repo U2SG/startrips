@@ -133,22 +133,24 @@ unexpected work in lanes declared skipped.
 | iOS-only source/design | Swift/TS bridge checks, application build, XCTest/Swift Testing, one simulator XCUITest | No browser, core or keepsake runner |
 | Documentation only | No macOS runner | No product runners |
 | iOS + mapped `JourneyTimeline` component | Native suite | Core, keepsake, shell-composer shard |
-| Other shared runtime, unknown paths or CI rules | Native when shared/native inputs are affected | Original full eight shards / 42 suites, core, keepsake |
+| Other shared runtime, unknown paths or CI rules | Native unit suites when native inputs are affected. XCUITest for native product changes or unknown diffs. | Full eight shards, core, keepsake |
 | Ordinary Web changes | Native only for shared inputs | Original full Web matrix |
 | Legal ledger-only final | Skip only with exact Source evidence | Existing Source proof contract preserved |
 
-This change edits CI rules, so its first Source must run **full Web and native**.
-The browser command inventory is unchanged in `.github/browser-matrix.json`.
-The selected matrix is computed before runner allocation. Push triggers remain
-main-only, avoiding branch-push + PR duplicates; old PR heads retain cancellation.
-The macOS job uses one available iPhone and disables parallel simulator clones.
-pnpm is cached. Xcode DerivedData is rebuilt on each runner to avoid restoring
-compiled SDK modules from a different runner image. `.xcresult` includes the
-screenshot attachment.
+The selected matrix is computed before runner allocation. Main pushes use the
+same scope rules, and newer PR heads cancel older CI runs. Native CI builds the
+Startrips scheme once, including both the app and Swift package test targets.
+Unit tests run serially. XCUITest uses two isolated simulator workers when the
+diff changes iOS product files. Missing diff information runs the full suite.
+
+The hosted cache stores Xcode build outputs and SwiftPM sources keyed by the
+toolchain and project inputs. Xcode's SDK module and stat caches stay local
+to each runner. The `.xcresult` bundles retain the test diagnostics and
+screenshots.
 
 The deterministic scope tests cover native/docs/mixed/unknown paths, earlier PR
 commits, renames, push ranges, missing SHAs, runner gates, Source reuse and
-failure/cancellation propagation. Existing exact-main, ledger and all 42 browser
+failure/cancellation propagation. Existing exact-main, ledger and all 44 browser
 command assertions remain in CI. No heavy local tests/builds were run.
 
 ## Build and verify the integrated app
@@ -161,7 +163,7 @@ the server change in #769 before distributing the iPhone build. It adds the
 authenticated `GET /api/uploads/{id}/status` endpoint used after interruptions.
 
 1. Run `bash mobile/ios/ci-test.sh` from the repository root on an Apple runner.
-   The package and the app share one simulator. Results are written under
+   Both unit test targets use the same simulator. Results are written under
    `artifacts/ios/`.
 2. The UI tests enter the bundled Atlas and the normal Story destination. They
    exercise point selection, the time slider, interrupted and completed paging,

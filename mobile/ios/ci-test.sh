@@ -22,23 +22,41 @@ PY
   exit "$status"
 }
 trap report_failure EXIT
-# One available iPhone, no device matrix or hidden parallel simulator clones.
+# Keep SDK module and stat caches local to each runner. A restored build can
+# contain explicit modules under Build on newer Xcode toolchains.
+derived_data="${IOS_DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData/StartripsCI}"
+source_packages="${IOS_SOURCE_PACKAGES:-$derived_data/SourcePackages}"
+if [[ -d "$derived_data/Build" ]]; then
+  find "$derived_data/Build" -type d -name '*ExplicitPrecompiledModules' -prune -exec rm -rf {} +
+fi
+
 device=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for k,v in d["devices"].items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
-xcrun simctl bootstatus "$device" -b
-root=$(pwd)
-(
-  cd mobile/ios/NativeMedia
-  xcodebuild test -scheme StartripsMedia \
-    -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-    -maximum-concurrent-test-simulator-destinations 1 \
-    -derivedDataPath "$HOME/Library/Developer/Xcode/DerivedData/StartripsMedia" \
-    -resultBundlePath "$root/artifacts/ios/StartripsMedia.xcresult" CODE_SIGNING_ALLOWED=NO
+xcrun simctl bootstatus "$device" -b &
+boot_pid=$!
+xcode_args=(
+  -project mobile/ios/Startrips.xcodeproj -scheme Startrips
+  -destination "platform=iOS Simulator,id=$device"
+  -derivedDataPath "$derived_data" -clonedSourcePackagesDirPath "$source_packages"
+  CODE_SIGNING_ALLOWED=NO
 )
-# Stop stalled UI cases and retry only the failing cases with a fresh test process.
-xcodebuild test -project mobile/ios/Startrips.xcodeproj -scheme Startrips \
-  -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-  -maximum-concurrent-test-simulator-destinations 1 \
-  -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
-  -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES \
-  -derivedDataPath "$HOME/Library/Developer/Xcode/DerivedData/Startrips" \
-  -resultBundlePath artifacts/ios/Startrips.xcresult CODE_SIGNING_ALLOWED=NO
+unit_targets=(-only-testing:StartripsMediaTests -only-testing:StartripsTests)
+test_targets=("${unit_targets[@]}")
+if [[ "${IOS_RUN_UI_TESTS:-true}" == true ]]; then
+  test_targets+=(-only-testing:StartripsUITests)
+fi
+xcodebuild build-for-testing "${xcode_args[@]}" "${test_targets[@]}"
+wait "$boot_pid"
+
+test_limits=(
+  -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180
+  -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES
+)
+xcodebuild test-without-building "${xcode_args[@]}" "${unit_targets[@]}" "${test_limits[@]}" \
+  -parallel-testing-enabled NO -resultBundlePath artifacts/ios/StartripsUnitTests.xcresult
+
+if [[ "${IOS_RUN_UI_TESTS:-true}" == true ]]; then
+  # Each worker gets its own simulator, app data, and device orientation.
+  xcodebuild test-without-building "${xcode_args[@]}" -only-testing:StartripsUITests "${test_limits[@]}" \
+    -parallel-testing-enabled YES -parallel-testing-worker-count 2 \
+    -resultBundlePath artifacts/ios/StartripsUITests.xcresult
+fi
