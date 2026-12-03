@@ -1715,13 +1715,13 @@ describe("tenant-scoped journey repository", () => {
       revision: created.revision,
       routePoints: [...created.routePoints]
         .reverse()
-        .map(({ id, latitude, longitude, label, isStop, occurredAt }) => ({
+        .map(({ id, latitude, longitude, label, isStop }) => ({
           id,
           latitude,
           longitude,
           label,
           isStop,
-          occurredAt,
+          occurredAt: null,
         })),
     });
     expect(updated?.routePoints.map((point) => point.sortOrder)).toEqual([0, 1]);
