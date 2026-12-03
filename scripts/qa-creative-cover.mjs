@@ -4,8 +4,9 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { qaOrigin } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 const dir = path.resolve("artifacts/cover-reveal/creative");
 await mkdir(dir, { recursive: true });
 const original = await sharp({ create: { width: 300, height: 200, channels: 3, background: "#759fc4" } }).jpeg().toBuffer();

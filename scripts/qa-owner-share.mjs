@@ -20,13 +20,11 @@ import { revealStoryViewingOptions } from "./qa-browser.mjs";
 // `server/routes/shares.test.ts` from phase A.
 import { mkdir } from "node:fs/promises";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { ONE_PIXEL_SVG as QA_THUMBNAIL, VIEWPORTS, qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 
 const TOKEN = "qaOwnerShareToken00000000000000000000000000";
-
-/** A one-pixel still, so a thumbnail never reaches the network. */
-const QA_THUMBNAIL = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E";
 
 /**
  * The expiry the stubbed server answers with.
@@ -47,12 +45,6 @@ const SERVER_EXPIRES_AT = (() => {
   value.setMinutes(6);
   return value.toISOString();
 })();
-
-const VIEWPORTS = [
-  { name: "desktop", width: 1280, height: 800, compact: false },
-  { name: "portrait-phone", width: 390, height: 844, compact: true },
-  { name: "phone-landscape", width: 932, height: 430, compact: true },
-];
 
 const SURFACE_VIEWPORTS = [320, 360, 390, 430].map((width) => ({
   name: `surface-${width}`,
@@ -114,11 +106,7 @@ function check(name, ok, detail) {
  */
 async function installOwnerApi(page, state) {
   const requests = state.requests;
-  await page.route("**/api/journeys", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ journeys }),
-  }));
+  await stubApi(page, { journeys });
   // The command bar. Off unless a pass sets `state.intentProposal`, so the
   // default passes also prove the bar is absent when unconfigured.
   await page.route("**/api/intents/capabilities", async (route) => {
@@ -947,7 +935,7 @@ const browser = await launchQaBrowser({
   args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
 });
 
-try {
+await runLane("owner-share", async () => {
   for (const viewport of VIEWPORTS) {
     const context = await browser.newContext({
       viewport: { width: viewport.width, height: viewport.height },
@@ -1456,17 +1444,12 @@ try {
     await verifyShareIntentProposal(browser, viewport);
     await verifyShareMediaFilter(browser, viewport);
   }
-} catch (error) {
-  // The accumulated results are this lane's only diagnostic record; a thrown
-  // step must not take them down with it (#439). Print first, then rethrow so
-  // the original failure and the non-zero exit are unchanged.
-  console.log(JSON.stringify({ lane: "owner-share", results }, null, 2));
-  throw error;
-} finally {
-  await browser.close();
-}
+}, {
+  browser,
+  checks: results,
+  evidence: () => ({ lane: "owner-share", results }),
+});
 
-console.log(JSON.stringify({ lane: "owner-share", results }, null, 2));
 if (failures.length) {
   console.error(`owner-share FAILED:\n${failures.join("\n")}`);
   process.exit(1);

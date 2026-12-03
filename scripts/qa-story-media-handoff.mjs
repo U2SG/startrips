@@ -25,8 +25,9 @@ import { beginCloneScreenCapture } from "./qa-clone-screen-capture.mjs";
 import { launchQaBrowser } from "./qa-browser.mjs";
 import { gradeChapterRailReveal } from "./qa-chapter-rail-observation.mjs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 const storyPath = "/?qaState=journey-story&qaMode=mixed-media-pair";
 
 // The preview journey is image -> video -> video -> image -> image inside one
@@ -210,9 +211,7 @@ async function createStoryPage({
   page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.addInitScript(installStageSampler);
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: "null",
-  }));
+  await stubApi(page, { session: null });
   const hold = (ms) => ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : null;
   await page.route("**/api/uploads/assets/*/read-url", async (route) => {
     const request = route.request().url();
@@ -2260,12 +2259,10 @@ async function scrubberDragRefusal() {
     const page = await atlasBrowser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
-    await page.route("**/api/auth/get-session", (route) => route.fulfill({
-      status: 200, contentType: "application/json", body: "null",
-    }));
-    await page.route("**/api/journeys", (route) => route.fulfill({
-      status: 200, contentType: "application/json", body: JSON.stringify({ journeys: SCRUBBER_JOURNEYS }),
-    }));
+    await stubApi(page, {
+      session: null,
+      journeys: SCRUBBER_JOURNEYS,
+    });
     await page.route(/\/api\/mapstyle\?path=styles(?:%2F|\/)fiord(?:$|&)/i, (route) => route.fulfill({
       status: 200, contentType: "application/json",
       body: JSON.stringify({ version: 8, name: "QA empty detailed-earth style", sources: {}, layers: [] }),
@@ -3195,7 +3192,7 @@ async function clickReturnedVideo(page) {
       || after.id !== V1 || after.presentation !== "settled" };
 }
 
-try {
+await runLane("story-media-handoff", async () => {
   // A held video's representative frame is a canvas. A DOM clone of that
   // canvas has an empty drawing buffer, so the shared-element handoff must
   // snapshot its pixels before hiding the source.
@@ -6593,14 +6590,6 @@ try {
       for (const session of sessions) await session.page.close();
     }
   }
-} catch (error) {
-  // The accumulated checks are this lane's only diagnostic record; a thrown
-  // step must not take them down with it (#439).
-  console.log(JSON.stringify(checks, null, 2));
-  throw error;
-} finally {
-  await browser.close();
-}
+}, { browser, checks });
 
-console.log(JSON.stringify(checks, null, 2));
 if (failed) process.exitCode = 1;

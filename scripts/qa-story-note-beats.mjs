@@ -23,8 +23,9 @@ import { revealStoryViewingOptions } from "./qa-browser.mjs";
  * No state setters, no forced clicks, no patched media elements.
  */
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { qaOrigin, runLane, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 const STORY_PATH = "/?qaState=journey-story&qaMode=grouped-notes";
 const PLAYBACK_PATH = "/?qaState=journey-playback&qaMode=grouped-notes";
 const NOTES_ONLY_STORY_PATH = "/?qaState=journey-story&qaMode=notes-only";
@@ -105,9 +106,7 @@ async function openPage({ path, viewport, mobile = false }) {
   const pageErrors = [];
   page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: "null",
-  }));
+  await stubApi(page, { session: null });
   const reads = [];
   await page.route("**/api/uploads/assets/*/read-url", (route) => {
     const id = /\/assets\/([^/]+)\/read-url/.exec(new URL(route.request().url()).pathname)?.[1] ?? "";
@@ -318,7 +317,7 @@ async function assertExpandablePreview(page, text, scenario) {
   assert.equal(preview.expandVisible, true, `${scenario}: a clipped preview must expose its existing expand entry`);
 }
 
-try {
+await runLane("story-note-beats", async () => {
   for (const result of await assertOrganizerScrollEdges(browser, origin)) record(result);
   // ---------------------------------------------------------------- Deterministic scroll-edge matrix
   // Native scrollTo exercises exact browser boundaries without faking dimensions
@@ -821,12 +820,6 @@ try {
       await session.page.close();
     }
   }
-} catch (error) {
-  console.log(JSON.stringify(checks, null, 2));
-  throw error;
-} finally {
-  await browser.close();
-}
+}, { browser, checks });
 
-console.log(JSON.stringify(checks, null, 2));
 if (failed) process.exitCode = 1;

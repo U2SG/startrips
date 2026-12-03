@@ -1,6 +1,7 @@
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { qaOrigin, runLane } from "./qa-harness/index.mjs";
 
-const baseUrl = process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const baseUrl = qaOrigin("QA_BASE_URL");
 const qaUrl = new URL("/?qaState=brand-signature-motion", baseUrl).toString();
 const results = [];
 let failed = false;
@@ -89,7 +90,7 @@ async function readMotion(page) {
   });
 }
 
-try {
+await runLane("brand-signature-motion", async () => {
   // Actual cycle + bounded rendering + hidden/offscreen suspension.
   const continuity = await openPage();
   try {
@@ -269,15 +270,10 @@ try {
   } finally {
     await reduced.context.close();
   }
-} catch (error) {
-  // The accumulated results are this lane's only diagnostic record; a thrown
-  // step must not take them down with it (#439). Print first, then rethrow so
-  // the original failure and the non-zero exit are unchanged.
-  console.log(JSON.stringify({ summary: "brand-signature-motion", failed, results }, null, 2));
-  throw error;
-} finally {
-  await browser.close();
-}
+}, {
+  browser,
+  checks: results,
+  evidence: () => ({ summary: "brand-signature-motion", failed, results }),
+});
 
-console.log(JSON.stringify({ summary: "brand-signature-motion", failed, results }, null, 2));
 if (failed) process.exitCode = 1;

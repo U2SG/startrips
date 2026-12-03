@@ -5,8 +5,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { qaOrigin } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const origin = qaOrigin();
 const artifactDir = path.resolve("artifacts/media-motion-lab");
 const browser = await launchQaBrowser();
 const checks = [];

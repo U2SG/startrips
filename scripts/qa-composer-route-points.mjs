@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { qaOrigin, stubApi } from "./qa-harness/index.mjs";
 
-const baseUrl = process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const baseUrl = qaOrigin("QA_BASE_URL");
 const results = [];
 let failed = false;
 let fatalError = null;
@@ -483,11 +484,12 @@ async function verifySentenceImport({ label, sentence, configured, names, routeO
     });
     const routeOrderAnswers = { sent: [] };
     if (routeOrder) {
-      await page.route("**/api/intents/capabilities", (route) => route.fulfill({ status: 200,
-        contentType: "application/json", body: JSON.stringify({
+      await stubApi(page, {
+        capabilities: {
           share: { configured: true, mediaFilter: false }, routeOrder: { configured: true },
           router: { configured: true, intents: ["share", "route-order", "navigate", "globe-focus"] },
-        }) }));
+        },
+      });
       // The command bar's router, answering route-order against the draft it was sent.
       await page.route("**/api/intents/route", async (route) => {
         const body = route.request().postDataJSON();

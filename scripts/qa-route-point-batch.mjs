@@ -1,7 +1,8 @@
 import { launchQaBrowser } from "./qa-browser.mjs";
 import { pathToFileURL } from "node:url";
+import { qaOrigin } from "./qa-harness/index.mjs";
 
-const baseUrl = process.env.QA_BASE_URL ?? "http://127.0.0.1:4173";
+const baseUrl = qaOrigin("QA_BASE_URL");
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);

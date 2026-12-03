@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { qaOrigin } from "./qa-harness/index.mjs";
 
-const baseUrl = process.env.QA_BASE_URL ?? process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
+const baseUrl = qaOrigin("QA_BASE_URL", "QA_ORIGIN");
 const outputDirectory = new URL("../artifacts/entry-boundaries/", import.meta.url);
 const fixtureEntry = /^\/src\/(?:preview\/(?:ProductQaPreview|RouteQaPreview|MediaMotionLab|ExperienceDemo)|reveal\/CoverRevealQaPreview)\.tsx$/;
 const results = [];

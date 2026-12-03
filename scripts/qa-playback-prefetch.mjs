@@ -13,9 +13,9 @@
 // ones.
 import { readFileSync } from "node:fs";
 import { launchQaBrowser } from "./qa-browser.mjs";
+import { ONE_PIXEL_GIF as onePixelGif, qaOrigin, stubApi } from "./qa-harness/index.mjs";
 
-const origin = process.env.QA_ORIGIN ?? "http://127.0.0.1:4173";
-const onePixelGif = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
+const origin = qaOrigin();
 
 /**
  * The artificial latency of every signed read, chosen to sit BETWEEN the two
@@ -237,11 +237,7 @@ async function openRun({ fixture, recap = false }) {
     }, 20);
   });
 
-  await page.route("**/api/auth/get-session", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: "null",
-  }));
+  await stubApi(page, { session: null });
 
   const reads = [];
   await page.route("**/api/uploads/assets/*/read-url", async (route) => {
