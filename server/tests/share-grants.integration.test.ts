@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createEmailVerificationToken } from "better-auth/api";
 import { count, eq, inArray } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { routeSegmentSourceKey } from "../../src/journey/journeyModel";
 import type { RouteSegmentRecord } from "../../src/journey/types";
 import { app } from "../app";
@@ -38,6 +38,7 @@ import {
 } from "../repositories/shared-media-repository";
 import { signSharedMediaRead } from "../routes/shares";
 import { disabledStorage } from "../storage/disabled-storage";
+import { createS3CompatibleStorage } from "../storage/s3-compatible-storage";
 
 // Scalar evidence must be matched as JSON data, not as a timestamp substring.
 function jsonLeafValues(value: unknown): unknown[] {
@@ -1341,6 +1342,32 @@ describe("guest media read", () => {
       .toBe(serverConfig.shareMediaReadUrlExpiresInSeconds);
     expect(signedLifetimes[0])
       .toBeLessThan(serverConfig.mediaReadUrlExpiresInSeconds);
+  });
+
+  it("keeps the actual SigV4 expiry within a near-deadline grant", async () => {
+    const assetId = await insertAsset(journeyA, uniqueKey("sigv4-deadline"));
+    const issuedAt = Date.now();
+    const inserted = await insertGrant(identity.atlasId, journeyA, new Date(issuedAt + 10_099));
+    const grant = await authorizedGrant(inserted.token);
+    const resolved = await resolveSharedMediaRead(grant, assetId);
+    expect(resolved).not.toBeNull();
+    const storage = createS3CompatibleStorage({
+      backendId: "s3", bucket: "media-fixtures", region: "us-east-1",
+      accessKeyId: "test-access-key", secretAccessKey: "test-secret",
+    });
+    const now = grant.expiresAt.getTime() - 1_999;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const read = await signSharedMediaRead(resolved!, LIMITS, new Date(now), () => storage);
+      const query = new URL(read.url).searchParams;
+      const signedAt = Math.floor(now / 1_000) * 1_000;
+      expect(query.get("X-Amz-Date")).toBe(new Date(signedAt).toISOString().replace(/[-:]|\.\d{3}/g, ""));
+      expect(query.get("X-Amz-Expires")).toBe("1");
+      expect(Date.parse(read.expiresAt)).toBe(signedAt + 1_000);
+      expect(Date.parse(read.expiresAt)).toBeLessThanOrEqual(grant.expiresAt.getTime());
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("derives the TTL from the signing clock, not from when the request started", async () => {

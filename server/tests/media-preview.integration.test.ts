@@ -36,6 +36,7 @@ import {
   reconcilePreviewWrites,
   type PreviewSourceValues,
 } from "../services/media-preview";
+import { createS3CompatibleStorage } from "../storage/s3-compatible-storage";
 import { disabledStorage } from "../storage/disabled-storage";
 import type { MultipartStorage } from "../storage/multipart-storage";
 
@@ -252,7 +253,7 @@ function recordingStorage(
       signedReads.push(input);
       return {
         url: `https://storage.test/${encodeURIComponent(input.key)}`,
-        expiresAt: new Date(Date.now() + input.expiresInSeconds * 1000),
+        expiresAt: new Date((input.signingDate?.getTime() ?? Date.now()) + input.expiresInSeconds * 1000),
       };
     },
     ...overrides,
@@ -429,6 +430,48 @@ describe("#260 same-asset preview for private media reads", () => {
       serverConfig.mediaReadUrlExpiresInSeconds,
     ]);
     expect(Object.keys(read).sort()).toEqual(["expiresAt", "preview", "url"]);
+  });
+
+  it.each([
+    [900, 300],
+    [75, 15],
+    [60, 1],
+  ])("keeps stable original and preview signatures within the %i-second cap", async (cap, window) => {
+    const asset = await insertAsset();
+    await deriveReadyPreview(asset.id);
+    const stored = await readAsset(asset.id);
+    const storage = createS3CompatibleStorage({
+      backendId: "s3", bucket: "media-fixtures", region: "us-east-1",
+      accessKeyId: "test-access-key", secretAccessKey: "test-secret",
+    });
+    const windowMs = window * 1_000;
+    const start = Math.floor(Date.now() / windowMs) * windowMs;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    try {
+      const first = await signPrivateMediaRead(stored, cap, () => storage);
+      expect(first.preview).toBeDefined();
+      expect(Date.parse(first.expiresAt) - start).toBe(cap * 1_000);
+
+      clock.mockReturnValue(start + windowMs - 1);
+      const last = await signPrivateMediaRead(stored, cap, () => storage);
+      expect(last).toEqual(first);
+      for (const read of [last, last.preview!]) {
+        const query = new URL(read.url).searchParams;
+        expect(query.get("X-Amz-Date")).toBe(new Date(start).toISOString().replace(/[-:]|\.\d{3}/g, ""));
+        expect(query.get("X-Amz-Expires")).toBe(String(cap));
+        const remaining = Date.parse(read.expiresAt) - Date.now();
+        expect(remaining).toBe((cap - window) * 1_000 + 1);
+        expect(remaining).toBeGreaterThan(cap === 60 ? 59_000 : 60_000);
+      }
+
+      clock.mockReturnValue(start + windowMs);
+      const next = await signPrivateMediaRead(stored, cap, () => storage);
+      expect(next.url).not.toBe(first.url);
+      expect(next.preview?.url).not.toBe(first.preview?.url);
+      expect(Date.parse(next.expiresAt) - Date.now()).toBe(cap * 1_000);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("omits the block when no preview was ever derived", async () => {

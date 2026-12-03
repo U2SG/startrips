@@ -120,6 +120,7 @@ export interface MultipartStorage {
   createPrivateReadUrl(input: {
     key: string;
     expiresInSeconds: number;
+    signingDate?: Date;
   }): Promise<{ url: string; expiresAt: Date }>;
 }
 

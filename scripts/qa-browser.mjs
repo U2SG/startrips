@@ -55,6 +55,25 @@ async function installHarnessRoutes(context) {
       router: { configured: false, intents: [] },
     }),
   }));
+  // The mock API has per-asset fixtures, including delays and one-off
+  // overrides. Resolve batches through those fixtures so both transports
+  // receive the same reads. Suites can stub the POST directly on their page.
+  await context.route("**/api/uploads/assets/read-urls", async (route) => {
+    const request = route.request();
+    const { assetIds } = request.postDataJSON();
+    const results = await request.frame().evaluate(async (ids) => Promise.all(ids.map(async (id) => {
+      const response = await fetch(`/api/uploads/assets/${encodeURIComponent(id)}/read-url`, {
+        credentials: "include",
+      });
+      return { id, status: response.status, body: await response.json() };
+    })), assetIds);
+    const error = results.find(({ status }) => status !== 200 && status !== 404);
+    if (error) return route.fulfill({ status: error.status, json: error.body });
+    const reads = Object.fromEntries(results
+      .filter(({ status }) => status === 200)
+      .map(({ id, body }) => [id, body]));
+    return route.fulfill({ json: { reads } });
+  });
   return context;
 }
 

@@ -1,5 +1,6 @@
 import type { CreativeCoverRecipeId } from "../reveal/creativeCoverRecipes";
 import type { CoverRevealDisplayPayload } from "./coverRevealOpening";
+import { MAX_PRIVATE_MEDIA_READ_BATCH, type PrivateMediaReadBatch } from "./mediaReadContract";
 import type { HomeBasePeriod } from "./homeBase";
 import type { EverydayFragment, EverydayFragmentValues } from "./everydayFragment";
 import type { HomeBaseDismissal } from "./homeBaseInference";
@@ -419,7 +420,7 @@ export async function restoreJourney(
   return payload.journey;
 }
 
-export function getPrivateMediaRead(
+export function getSinglePrivateMediaRead(
   assetId: string,
   fetcher: Fetcher = fetch,
 ): Promise<PrivateMediaRead> {
@@ -428,6 +429,68 @@ export function getPrivateMediaRead(
     {},
     fetcher,
   );
+}
+
+type QueuedMediaRead = {
+  assetId: string;
+  resolve: (read: PrivateMediaRead) => void;
+  reject: (error: unknown) => void;
+};
+
+type MediaReadQueue = Map<string, QueuedMediaRead[]>;
+const mediaReadQueues = new WeakMap<Fetcher, MediaReadQueue>();
+
+async function readMediaChunk(chunk: [string, QueuedMediaRead[]][], fetcher: Fetcher) {
+  try {
+    if (chunk.length === 1) {
+      const [, requests] = chunk[0];
+      const read = await getSinglePrivateMediaRead(requests[0].assetId, fetcher);
+      for (const request of requests) request.resolve(read);
+      return;
+    }
+    const assetIds = chunk.map(([id]) => id);
+    const { reads } = await requestJson<PrivateMediaReadBatch>(
+      "/api/uploads/assets/read-urls",
+      { method: "POST", body: JSON.stringify({ assetIds }) },
+      fetcher,
+    );
+    for (const [id, requests] of chunk) {
+      for (const request of requests) {
+        if (Object.hasOwn(reads, id)) request.resolve(reads[id]);
+        else request.reject(new JourneyApiError(404, "MEDIA_NOT_FOUND", "MEDIA_NOT_FOUND"));
+      }
+    }
+  } catch (error) {
+    for (const [, requests] of chunk) {
+      for (const request of requests) request.reject(error);
+    }
+  }
+}
+
+export function getPrivateMediaRead(
+  assetId: string,
+  fetcher: Fetcher = fetch,
+): Promise<PrivateMediaRead> {
+  return new Promise((resolve, reject) => {
+    let pending = mediaReadQueues.get(fetcher);
+    if (!pending) {
+      const queue: MediaReadQueue = new Map();
+      pending = queue;
+      mediaReadQueues.set(fetcher, queue);
+      queueMicrotask(() => {
+        mediaReadQueues.delete(fetcher);
+        const entries = [...queue];
+        for (let start = 0; start < entries.length; start += MAX_PRIVATE_MEDIA_READ_BATCH) {
+          void readMediaChunk(entries.slice(start, start + MAX_PRIVATE_MEDIA_READ_BATCH), fetcher);
+        }
+      });
+    }
+    const id = assetId.toLowerCase();
+    const read = { assetId, resolve, reject };
+    const existing = pending.get(id);
+    if (existing) existing.push(read);
+    else pending.set(id, [read]);
+  });
 }
 
 export async function readMediaEvidence(

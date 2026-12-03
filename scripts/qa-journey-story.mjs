@@ -73,15 +73,18 @@ await page.route("**/api/uploads/qa-upload/complete", (route) => route.fulfill({
 const silentWav = "data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQgAAACAgICAgICAgA==";
 const onePixelGif = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
 
+const signedRead = (id) => ({
+  url: id === QA_SOUNDTRACK_ASSET_ID ? silentWav : onePixelGif,
+  expiresAt: "2099-01-01T00:00:00.000Z",
+});
+await page.route("**/api/uploads/assets/read-urls", (route) => {
+  const { assetIds } = route.request().postDataJSON();
+  return route.fulfill({ json: { reads: Object.fromEntries(assetIds.map((id) => [id, signedRead(id)])) } });
+});
 await page.route("**/api/uploads/assets/*/read-url", (route) => route.fulfill({
   status: 200,
   contentType: "application/json",
-  body: JSON.stringify({
-    url: route.request().url().includes(QA_SOUNDTRACK_ASSET_ID)
-      ? silentWav
-      : onePixelGif,
-    expiresAt: "2026-08-12T12:00:00.000Z",
-  }),
+  body: JSON.stringify(signedRead(new URL(route.request().url()).pathname.split("/").at(-2))),
 }));
 
 try {

@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { STORY_MEDIA_READ_REFRESH_MARGIN_MS } from "../../src/journey/mediaReadRefresh";
 import type { PrivateMediaRead } from "../../src/journey/types";
 import { db } from "../db/client";
 import { journeyRoutePoints, mediaAssets, journeys } from "../db/app-schema";
@@ -40,9 +41,15 @@ export async function signPrivateMediaRead(
   resolveStorage: (driver: string) => MultipartStorage = getMultipartStorage,
 ): Promise<PrivateMediaRead> {
   const storage = resolveStorage(asset.storageDriver);
+  // Leave a full Story refresh margin at the end of the bucket. At the
+  // 60-second config floor, SigV4's one-second precision and the client's
+  // half-life refresh rule still leave more than 59 seconds at signing.
+  const windowMs = Math.min(300_000, Math.max(1_000, expiresInSeconds * 1_000 - STORY_MEDIA_READ_REFRESH_MARGIN_MS));
+  const signingDate = new Date(Math.floor(Date.now() / windowMs) * windowMs);
+  const signingOptions = { expiresInSeconds, signingDate };
   const signed = await storage.createPrivateReadUrl({
     key: asset.storageKey,
-    expiresInSeconds,
+    ...signingOptions,
   });
   const read: PrivateMediaRead = {
     url: signed.url,
@@ -54,7 +61,7 @@ export async function signPrivateMediaRead(
   try {
     const signedPreview = await storage.createPrivateReadUrl({
       key: preview.storageKey,
-      expiresInSeconds,
+      ...signingOptions,
     });
     read.preview = {
       url: signedPreview.url,
@@ -75,19 +82,24 @@ export async function signPrivateMediaRead(
 
 /** One asset of this Atlas, in a Journey that is not deleting. */
 export async function findAssetForAtlas(assetId: string, atlasId: string) {
-  const [row] = await db
+  const [asset] = await findAssetsForAtlas([assetId], atlasId);
+  return asset;
+}
+
+export async function findAssetsForAtlas(assetIds: string[], atlasId: string) {
+  if (assetIds.length === 0) return [];
+  const rows = await db
     .select({ asset: mediaAssets })
     .from(mediaAssets)
     .innerJoin(journeys, eq(journeys.id, mediaAssets.journeyId))
     .where(
       and(
-        eq(mediaAssets.id, assetId),
+        inArray(mediaAssets.id, assetIds),
         eq(journeys.atlasId, atlasId),
         isNull(journeys.deletionStartedAt),
       ),
-    )
-    .limit(1);
-  return row?.asset;
+    );
+  return rows.map((row) => row.asset);
 }
 
 export async function reorderJourneyMediaForAtlas(

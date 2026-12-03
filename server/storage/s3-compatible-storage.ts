@@ -26,7 +26,7 @@ type SignableCommand = UploadPartCommand | GetObjectCommand;
 type SignUrl = (
   client: S3Client,
   command: SignableCommand,
-  options: { expiresIn: number },
+  options: { expiresIn: number; signingDate?: Date },
 ) => Promise<string>;
 
 export type S3CompatibleStorageOptions = {
@@ -306,11 +306,12 @@ export function createS3CompatibleStorage(
     },
 
     async createPrivateReadUrl(input) {
-      const signedAt = Date.now();
+      // SigV4 serializes its signing timestamp at whole-second precision.
+      const signedAt = Math.floor((input.signingDate?.getTime() ?? Date.now()) / 1_000) * 1_000;
       const url = await signUrl(
         client,
         new GetObjectCommand(objectInput(input.key)),
-        { expiresIn: input.expiresInSeconds },
+        { expiresIn: input.expiresInSeconds, signingDate: new Date(signedAt) },
       );
       return {
         url,
