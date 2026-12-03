@@ -836,8 +836,18 @@ try {
   if (coldDetailRequests.length > 0) {
     coldFailures.push(`particle-only loaded detail/module/map network resources: ${JSON.stringify(coldDetailRequests)}`);
   }
-  if (coldPolicy.workers.length > 0) {
-    coldFailures.push(`particle-only created worker(s): ${JSON.stringify(coldPolicy.workers)}`);
+  // The base particle data worker belongs to the particle renderer. Every
+  // other worker still violates the no-detail-resource check on this page.
+  const particleOrigin = new URL(baseUrl).origin;
+  const unexpectedWorkers = coldPolicy.workers.filter((url) => {
+    const { origin, pathname } = new URL(url);
+    return origin !== particleOrigin || (
+      pathname !== "/src/scene/earthAssets.worker.ts"
+      && !/^\/assets\/earthAssets\.worker-[\w-]+\.js$/.test(pathname)
+    );
+  });
+  if (unexpectedWorkers.length > 0) {
+    coldFailures.push(`particle-only created unexpected worker(s): ${JSON.stringify(unexpectedWorkers)}`);
   }
   if (!(coldNear.particleZoom > coldBefore.particleZoom)) {
     coldFailures.push(`particle-only accessible approach had no zoom effect: ${JSON.stringify({ before: coldBefore.particleZoom, near: coldNear.particleZoom })}`);
