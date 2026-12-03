@@ -21,6 +21,7 @@ import {
   undoJourneyRoutePointBatchForAtlas,
   updateJourneyForAtlas,
 } from "../repositories/journey-repository";
+import { parseJourneyInput } from "../routes/journeys";
 import { writeRouteSegment } from "../repositories/route-segment-repository";
 import { moveJourneyMediaForAtlas, undoJourneyMediaMoveForAtlas } from "../services/journey-media";
 import { routeSegmentSourceKey } from "../../src/journey/journeyModel";
@@ -154,6 +155,36 @@ function batch(
 }
 
 describe("Route Point batch apply and undo", () => {
+  it.each([
+    { name: "before the stored tail", times: ["2026-09-01"], accepted: false },
+    { name: "before the stored tail after an undated point", times: [null, "2026-09-01"], accepted: false },
+    { name: "descending within the batch", times: ["2026-09-03", "2026-09-02"], accepted: false },
+    { name: "equal to the stored tail after an undated point", times: [null, "2026-09-02"], accepted: true },
+    { name: "ascending", times: ["2026-09-02", "2026-09-03"], accepted: true },
+  ])("validates the combined chronology for $name", async ({ times, accepted }) => {
+    const owned = await journey(atlasA, "Batch chronology");
+    const assets = await Promise.all(times.map(() => asset({ journeyId: owned.id })));
+    const base = batch("chronology", owned.revision, { assetId: assets[0].id });
+    const apply = applyJourneyRoutePointBatchForAtlas(owned.id, atlasA, {
+      ...base,
+      points: times.map((time, index) => ({
+        ...base.points[0], candidateId: `candidate-${index}`, occurredAt: time ? new Date(time) : null,
+      })),
+      attachments: assets.map((media, index) => ({
+        candidateId: `candidate-${index}`, assetId: media.id, intentionalReuse: false,
+      })),
+    });
+    if (accepted) {
+      await expect(apply).resolves.toMatchObject({ status: "applied" });
+    } else {
+      await expect(apply).rejects.toMatchObject({ status: 400, code: "INVALID_ROUTE_POINT_BATCH" });
+      expect(await getJourneyRoutePointBatchForAtlas(owned.id, atlasA, base.operationId)).toBeUndefined();
+    }
+    const stored = (await getJourneyForAtlas(owned.id, atlasA))!;
+    expect(stored.routePoints).toHaveLength(owned.routePoints.length + (accepted ? times.length : 0));
+    expect(parseJourneyInput(JSON.parse(JSON.stringify(stored)))).not.toBeNull();
+  });
+
   it("validates revision/scope, replays lost responses, and stages incomplete uploads", async () => {
     const owned = await journey(atlasA, "Guard and replay");
     const foreign = await journey(atlasB, "Foreign");
