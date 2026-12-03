@@ -887,7 +887,10 @@ async function createQaPage(path, mediaUrl, {
       }),
     });
   });
-  await page.goto(`${origin}${path}`, { waitUntil: "domcontentloaded" });
+  const pageUrl = new URL(path, origin);
+  // These cases hold just one signature until the user acts on another asset.
+  if (blockedReadAssetId) pageUrl.searchParams.set("qaMediaReads", "single");
+  await page.goto(pageUrl.href, { waitUntil: "domcontentloaded" });
   return { page, consoleErrors, pageErrors, releaseBlockedRead, readRequests };
 }
 

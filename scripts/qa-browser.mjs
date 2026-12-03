@@ -61,18 +61,26 @@ async function installHarnessRoutes(context) {
   await context.route("**/api/uploads/assets/read-urls", async (route) => {
     const request = route.request();
     const { assetIds } = request.postDataJSON();
-    const results = await request.frame().evaluate(async (ids) => Promise.all(ids.map(async (id) => {
-      const response = await fetch(`/api/uploads/assets/${encodeURIComponent(id)}/read-url`, {
-        credentials: "include",
-      });
-      return { id, status: response.status, body: await response.json() };
-    })), assetIds);
-    const error = results.find(({ status }) => status !== 200 && status !== 404);
-    if (error) return route.fulfill({ status: error.status, json: error.body });
-    const reads = Object.fromEntries(results
-      .filter(({ status }) => status === 200)
-      .map(({ id, body }) => [id, body]));
-    return route.fulfill({ json: { reads } });
+    try {
+      const results = await request.frame().evaluate(async (ids) => Promise.all(ids.map(async (id) => {
+        const response = await fetch(`/api/uploads/assets/${encodeURIComponent(id)}/read-url`, {
+          credentials: "include",
+        });
+        return { id, status: response.status, body: await response.json() };
+      })), assetIds);
+      const error = results.find(({ status }) => status !== 200 && status !== 404);
+      if (error) {
+        await route.fulfill({ status: error.status, json: error.body });
+        return;
+      }
+      const reads = Object.fromEntries(results
+        .filter(({ status }) => status === 200)
+        .map(({ id, body }) => [id, body]));
+      await route.fulfill({ json: { reads } });
+    } catch (error) {
+      // Some scenarios deliberately close the page with prefetch in flight.
+      if (error.name !== "TargetClosedError" && !request.frame().page().isClosed()) throw error;
+    }
   });
   return context;
 }

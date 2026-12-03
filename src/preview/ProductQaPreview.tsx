@@ -8,7 +8,7 @@ import { LivingAtlasApp } from "../journey/LivingAtlasApp";
 import { JourneyComposer } from "../journey/JourneyComposer";
 import { CommandBar } from "../journey/CommandBar";
 import type { CommandBarComposerBridge } from "../journey/ProposalCard";
-import { readCommandRouterIntents, type CommandIntent } from "../journey/journeyApi";
+import { getSinglePrivateMediaRead, readCommandRouterIntents, type CommandIntent } from "../journey/journeyApi";
 import { useCompactMobileLayout } from "../journey/mobileLayout";
 import { JourneyStory } from "../journey/JourneyStory";
 import { AtlasViewProvider, createOwnerAtlasView, type AtlasView } from "../journey/atlasView";
@@ -1806,6 +1806,14 @@ const Experience = qaState === "journey-composer"
     ? RecoverySurfaceQaPreview
     : LivingAtlasApp;
 
+// A few race fixtures delay one signing response independently of its
+// neighbors so they can start from a settled page before releasing that read.
+const independentMediaReadView = new URLSearchParams(window.location.search).get("qaMediaReads") === "single"
+  ? { ...createOwnerAtlasView(), readMedia: getSinglePrivateMediaRead }
+  : null;
+
 export function QaExperience() {
-  return <Experience />;
+  return independentMediaReadView
+    ? <AtlasViewProvider value={independentMediaReadView}><Experience /></AtlasViewProvider>
+    : <Experience />;
 }

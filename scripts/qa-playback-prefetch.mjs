@@ -168,14 +168,17 @@ async function openRun({ fixture, recap = false }) {
     const nativeFetch = window.fetch.bind(window);
     window.fetch = (input, init) => {
       const url = typeof input === "string" ? input : (input?.url ?? String(input));
-      const match = /\/api\/uploads\/assets\/([^/]+)\/read-url/.exec(url);
-      if (match) {
+      const match = /\/api\/uploads\/assets\/([^/]+)\/read-url$/.exec(url);
+      const ids = url.endsWith("/api/uploads/assets/read-urls")
+        ? JSON.parse(init.body).assetIds
+        : match ? [decodeURIComponent(match[1])] : [];
+      for (const assetId of ids) {
         const overlay = document.querySelector(".journey-playback");
         const step = overlay?.getAttribute("data-playback-step");
         const intent = overlay?.getAttribute("data-playback-intent");
         const plannedIntent = overlay?.getAttribute("data-playback-prefetch-dispatch-intent");
         trace.reads.push({
-          assetId: decodeURIComponent(match[1]),
+          assetId,
           step: step == null ? null : Number(step),
           intent: intent == null ? null : Number(intent),
           plannedIntent: plannedIntent == null ? null : Number(plannedIntent),
@@ -244,22 +247,25 @@ async function openRun({ fixture, recap = false }) {
   }));
 
   const reads = [];
-  await page.route("**/api/uploads/assets/*/read-url", async (route) => {
-    const assetId = /assets\/([^/]+)\/read-url/.exec(route.request().url())?.[1] ?? null;
+  const signRead = async (assetId) => {
     const entry = { assetId, requestedAt: Date.now(), fulfilledAt: null };
     reads.push(entry);
     await new Promise((resolve) => setTimeout(resolve, READ_DELAY_MS));
     entry.fulfilledAt = Date.now();
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        url: onePixelGif,
-        // Far enough ahead that no read is re-signed mid-run: a refresh would
-        // add a request the window never asked for and distort every count.
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-      }),
-    });
+    return {
+      url: onePixelGif,
+      // Keep refresh outside the measurement window.
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    };
+  };
+  await page.route("**/api/uploads/assets/read-urls", async (route) => {
+    const { assetIds } = route.request().postDataJSON();
+    const entries = await Promise.all(assetIds.map(async (id) => [id, await signRead(id)]));
+    await route.fulfill({ json: { reads: Object.fromEntries(entries) } });
+  });
+  await page.route("**/api/uploads/assets/*/read-url", async (route) => {
+    const assetId = /assets\/([^/]+)\/read-url/.exec(route.request().url())?.[1] ?? null;
+    await route.fulfill({ json: await signRead(assetId) });
   });
 
   const query = new URLSearchParams({
