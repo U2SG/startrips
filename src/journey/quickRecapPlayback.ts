@@ -108,43 +108,42 @@ function openingCoverAsset(
 // is a recap candidate so a route point whose only media is a video keeps its
 // chapter; only the soundtrack is excluded, matching Full Playback's chapter
 // stream (`playbackMediaForPoint`).
-function runtimeVisualCandidates(journey: Journey): JourneyMediaAsset[] {
+function runtimeVisualCandidates(journey: Journey) {
   const firstRoutePointId = firstPlaybackChapterId(journey);
   const visualMedia = journey.media.filter(isVisualMediaAsset);
   const openingCoverId = openingCoverAsset(journey, visualMedia)?.id ?? null;
-  return visualMedia
-    .flatMap((asset) => {
-      if (asset.id === openingCoverId && firstRoutePointId) {
-        // Playback projection only: synthetic ordering is scoped to the
-        // projection; persisted ownership/sort order remain untouched.
-        return [{ ...asset, routePointId: firstRoutePointId, sortOrder: Number.MIN_SAFE_INTEGER }];
-      }
-      if (asset.routePointId !== null) return [asset];
-      if (firstRoutePointId) {
-        // Journey-scoped visual media is a valid presentation scope, but the live
-        // Playback step model only renders media inside route-point chapters.
-        // Project them into the first playable chapter for Quick Recap only.
-        return [{ ...asset, routePointId: firstRoutePointId }];
-      }
-      return [];
-    })
-    // Cover-first ordering applies only to a relocated cover. A cover left with
-    // its own route point must keep its natural source order, so it cannot be
-    // hoisted ahead of the chapters that precede it.
-    .sort((left, right) => {
-      if (left.id === openingCoverId && right.id !== openingCoverId) return -1;
-      if (right.id === openingCoverId && left.id !== openingCoverId) return 1;
-      return left.sortOrder - right.sortOrder || left.id.localeCompare(right.id);
-    });
+  const candidates = visualMedia.flatMap((asset) => {
+    if (asset.routePointId !== null && asset.id !== openingCoverId) return [asset];
+    if (firstRoutePointId) {
+      // The live Playback step model renders media inside route-point chapters.
+      // Project the opening cover and Journey-scoped media into the first chapter.
+      return [{ ...asset, routePointId: firstRoutePointId }];
+    }
+    return [];
+  });
+  return { candidates, openingCoverId };
 }
 
 export function quickRecapDigestsForJourney(journey: Journey): MediaDigestV1[] {
-  const candidates = runtimeVisualCandidates(journey);
+  const { candidates, openingCoverId } = runtimeVisualCandidates(journey);
   const chapterByAssetId = new Map<string, string>();
+  const orderedMediaByChapter = new Map<string, Iterator<JourneyMediaAsset, undefined>>();
   for (const [chapterId, media] of playbackMediaByChapter({ ...journey, media: candidates })) {
     for (const asset of media) chapterByAssetId.set(asset.id, chapterId);
+    orderedMediaByChapter.set(chapterId, media.filter((asset) => asset.id !== openingCoverId).values());
   }
-  return candidates.map<MediaDigestV1>((asset, sourceIndex) => {
+  // Keep each chapter's existing source-index slots and the explicit cover
+  // opening. Fill each chapter's slots in the route-owner order Story uses.
+  candidates.sort((left, right) => {
+    if (left.id === openingCoverId && right.id !== openingCoverId) return -1;
+    if (right.id === openingCoverId && left.id !== openingCoverId) return 1;
+    return left.sortOrder - right.sortOrder || left.id.localeCompare(right.id);
+  });
+  return candidates.map<MediaDigestV1>((slot, sourceIndex) => {
+    const chapterId = chapterByAssetId.get(slot.id);
+    const asset = chapterId === undefined || slot.id === openingCoverId
+      ? slot
+      : orderedMediaByChapter.get(chapterId)?.next().value ?? slot;
     const mediaType = visualMediaType(asset);
     const duplicateClusterId = asset.contentHashVerified === true
       ? asset.contentHash || undefined
@@ -153,7 +152,7 @@ export function quickRecapDigestsForJourney(journey: Journey): MediaDigestV1[] {
       schemaVersion: 1,
       assetId: asset.id,
       journeyId: journey.id,
-      routePointId: chapterByAssetId.get(asset.id) ?? asset.routePointId,
+      routePointId: chapterId ?? asset.routePointId,
       sourceRevision: String(journey.revision),
       mediaType,
       mimeType: asset.mimeType,

@@ -37,9 +37,7 @@ it("rejects missing, non-positive or NaN scales in either input frame (PR #317)"
   }), options);
 });
 
-// Counterexample: scale +Infinity at (0, 0) with a peer scale of 1 returns an
-// unaligned object instead of null. Two +Infinity scales even yield NaN error.
-it.skip("rejects infinite px/degree in either frame (PR #317)", () => {
+it("rejects infinite px/degree in either frame (PR #317)", () => {
   fc.assert(fc.property(finiteScale, (valid) => {
     const good = frame(0, 0, valid);
     const infinite = frame(0, 0, Number.POSITIVE_INFINITY);

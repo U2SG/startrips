@@ -29,8 +29,8 @@ export function resolveEarthDiveAlignment(
     || !Number.isFinite(particle.screen.y)
     || !Number.isFinite(detail.screen.x)
     || !Number.isFinite(detail.screen.y)
-    || !(particle.pxPerDegreeLat > 0)
-    || !(detail.pxPerDegreeLat > 0)
+    || !Number.isFinite(particle.pxPerDegreeLat) || !(particle.pxPerDegreeLat > 0)
+    || !Number.isFinite(detail.pxPerDegreeLat) || !(detail.pxPerDegreeLat > 0)
   ) return null;
 
   const anchorDeltaPx = Math.hypot(
