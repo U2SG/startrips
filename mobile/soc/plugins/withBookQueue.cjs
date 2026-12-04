@@ -19,7 +19,7 @@ function patch(file, edits) {
 module.exports = function withBookQueue(config) {
   for (const platform of ['android', 'ios']) config = withDangerousMod(config, [platform, async (mod) => {
     const root = path.dirname(require.resolve('expo-audio/package.json', { paths: [mod.modRequest.projectRoot] }));
-    if (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version !== '56.0.12') throw new Error('Review book queue patch before updating expo-audio');
+    if (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version !== '56.0.13') throw new Error('Review book queue patch before updating expo-audio');
     if (platform === 'android') {
       const base = path.join(root, 'android/src/main/java/expo/modules/audio');
       patch(path.join(base, 'AudioPlayer.kt'), [
