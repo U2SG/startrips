@@ -2637,11 +2637,14 @@ export function ParticleEarthScene({
     const routePointSignals = new Points(routePointGeometry, routePointMaterial);
     routePointSignals.renderOrder = GLOBE_RENDER_ORDER.routePoint;
     globe.add(routePointSignals);
+    let routeLabelTypographyRevision = 0;
     type RouteVectorLabel = {
       element: SVGGElement;
       hitTarget: SVGRectElement;
       leader: SVGPathElement;
+      pill: SVGRectElement;
       text: SVGTextElement;
+      textBounds?: { revision: number; start: DOMRect; end: DOMRect };
       width: number;
       sourceText: string;
       defaultText: string;
@@ -2718,6 +2721,9 @@ export function ParticleEarthScene({
       hitTarget.setAttribute("aria-hidden", "true");
       const leader = document.createElementNS("http://www.w3.org/2000/svg", "path");
       leader.classList.add("particle-earth-route__leader");
+      const pill = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      pill.classList.add("particle-earth-route__label-pill");
+      pill.setAttribute("aria-hidden", "true");
       const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
       const displayLabel = formatRouteLabel(labelText);
       text.textContent = displayLabel;
@@ -2730,11 +2736,12 @@ export function ParticleEarthScene({
         labelElement.setAttribute("aria-label", `打开地点详情：${labelText}`);
       }
       labelElement.dataset.routePointIndex = String(pointIndex);
-      labelElement.append(hitTarget, leader, text);
+      labelElement.append(hitTarget, leader, pill, text);
       return {
         element: labelElement,
         hitTarget,
         leader,
+        pill,
         text,
         width: estimateRouteLabelWidth(displayLabel),
         sourceText: labelText.trim(),
@@ -2769,7 +2776,7 @@ export function ParticleEarthScene({
               routeLabelPositionRole(point.routePointIndex, entry.routePointCount),
             );
             point.label.element.style.display = "none";
-            entry.group.insertBefore(point.label.element, entry.legs[0]?.path ?? null);
+            entry.group.appendChild(point.label.element);
           }
         }
       }
@@ -3551,6 +3558,31 @@ export function ParticleEarthScene({
       }
       return prefix + "…";
     };
+    const measureRouteLabel = (label: RouteVectorLabel, displayText: string) => {
+      const { text, element } = label;
+      if (text.textContent !== displayText) {
+        text.textContent = displayText;
+        element.dataset.routeLabel = displayText;
+        label.textBounds = undefined;
+      }
+      if (label.textBounds?.revision === routeLabelTypographyRevision) return label.textBounds;
+
+      // Measure at the text origin in each alignment. The cached bounds can
+      // then follow projection or switch sides without measuring while dragging.
+      element.style.removeProperty("display");
+      text.setAttribute("x", "0");
+      text.setAttribute("y", "0");
+      text.setAttribute("text-anchor", "start");
+      const start = text.getBBox();
+      text.setAttribute("text-anchor", "end");
+      const end = text.getBBox();
+      element.style.display = "none";
+      if (start.width > 0 && end.width > 0) {
+        label.textBounds = { revision: routeLabelTypographyRevision, start, end };
+        return label.textBounds;
+      }
+      return undefined;
+    };
     const updateRouteVectorLayer = () => {
       if (routeVectorOpacity <= 0.01) {
         // The layer is not drawn, so no Place Label layout runs this frame and
@@ -3772,6 +3804,7 @@ export function ParticleEarthScene({
             const availableWidth = Math.max(x - routeLabelSafeArea.left, routeLabelSafeArea.right - x) - 24 - halo;
             const displayText = legibility ? fitLegibleLabel(label.sourceText, availableWidth, fontSize) : label.defaultText;
             const width = legibility ? Math.max(28, measureLegibleLabel(displayText, fontSize)) : label.width;
+            const bounds = measureRouteLabel(label, displayText);
             const preferredHorizontal = x + width + 38 <= routeLabelSafeArea.right
               ? 1
               : -1;
@@ -3796,21 +3829,20 @@ export function ParticleEarthScene({
               const textY = y + vertical * 22 + (vertical > 0 ? 5 : 0);
               const textLeft = horizontal > 0 ? textX : textX - width;
               const textRight = horizontal > 0 ? textX + width : textX;
-              // Keep visual label arbitration on the authored text footprint so
-              // making labels touch-safe cannot make distant, otherwise valid
-              // labels disappear. Pointer overlap is resolved by nearest Route
-              // Point identity below instead of by SVG DOM order.
+              const textBounds = horizontal > 0 ? bounds?.start : bounds?.end;
+              // Use the visible pill for layout and keep the larger hit area
+              // independent of both label collision checks.
               const box = {
-                left: textLeft - halo,
-                top: textY - ascent - halo,
-                right: textRight + halo,
-                bottom: textY + descent + halo,
+                left: (textBounds ? textX + textBounds.x : textLeft) - 8,
+                top: textY + (textBounds?.y ?? -ascent) - 4,
+                right: (textBounds ? textX + textBounds.x + textBounds.width : textRight) + 8,
+                bottom: textY + (textBounds ? textBounds.y + textBounds.height : descent) + 4,
               };
               const hitBox = {
-                left: textLeft - 8,
-                top: Math.min(textY - 26, box.top),
-                right: textRight + 8,
-                bottom: Math.max(textY + 18, box.bottom),
+                left: Math.min(textLeft - 8, box.left),
+                top: Math.min(textY - 26, textY - ascent - halo, box.top),
+                right: Math.max(textRight + 8, box.right),
+                bottom: Math.max(textY + 18, textY + descent + halo, box.bottom),
               };
               if (
                 box.left < routeLabelSafeArea.left
@@ -3825,10 +3857,6 @@ export function ParticleEarthScene({
               break;
             }
             if (!placement) return;
-            if (label.text.textContent !== displayText) {
-              label.text.textContent = displayText;
-              label.element.dataset.routeLabel = displayText;
-            }
 
             // Keep the annotation tether visually separate from the geographic
             // route. The five-pixel gap is edge-to-edge: account for the
@@ -3847,8 +3875,8 @@ export function ParticleEarthScene({
             const leaderStartY = y + placement.vertical * leaderGapAxis;
             const elbowX = x + placement.horizontal * 10;
             const elbowY = y + placement.vertical * 10;
-            const leaderEndX = placement.textX - placement.horizontal * 5;
-            const leaderEndY = placement.textY - 4;
+            const leaderEndX = placement.horizontal > 0 ? placement.box.left : placement.box.right;
+            const leaderEndY = (placement.box.top + placement.box.bottom) / 2;
             label.leader.setAttribute(
               "d",
               `M${leaderStartX.toFixed(1)} ${leaderStartY.toFixed(1)}`
@@ -3861,6 +3889,12 @@ export function ParticleEarthScene({
               "text-anchor",
               placement.horizontal > 0 ? "start" : "end",
             );
+            const pillHeight = placement.box.bottom - placement.box.top;
+            label.pill.setAttribute("x", placement.box.left.toFixed(1));
+            label.pill.setAttribute("y", placement.box.top.toFixed(1));
+            label.pill.setAttribute("width", (placement.box.right - placement.box.left).toFixed(1));
+            label.pill.setAttribute("height", pillHeight.toFixed(1));
+            label.pill.setAttribute("rx", (pillHeight / 2).toFixed(1));
             label.hitTarget.setAttribute("x", placement.hitBox.left.toFixed(1));
             label.hitTarget.setAttribute("y", placement.hitBox.top.toFixed(1));
             label.hitTarget.setAttribute("width", (placement.hitBox.right - placement.hitBox.left).toFixed(1));
@@ -6478,6 +6512,12 @@ export function ParticleEarthScene({
     applyJourneyRoutes(latestJourneyRoutes.current);
     updateRenderLoopVisibility();
 
+    const onRouteLabelFontsLoaded = () => {
+      routeLabelTypographyRevision += 1;
+      routeProjectionRevision += 1;
+      wakeRenderLoop();
+    };
+    document.fonts?.addEventListener("loadingdone", onRouteLabelFontsLoaded);
     const onWebGlContextLost = (event: Event) => {
       event.preventDefault();
       host.dataset.particleEarthBackend = "lost";
@@ -6494,6 +6534,7 @@ export function ParticleEarthScene({
       cancelAnimationFrame(animationFrame);
       animationFrame = 0;
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      document.fonts?.removeEventListener("loadingdone", onRouteLabelFontsLoaded);
       resizeObserver.disconnect();
       window.removeEventListener("resize", resize);
       cityVectorLayer.removeEventListener("pointerdown", onCityLayerPointerDown);
@@ -6683,6 +6724,7 @@ export function ParticleEarthScene({
       setCompactMobileLayout(compact: boolean) {
         if (currentCompactMobileLayout === compact) return;
         currentCompactMobileLayout = compact;
+        routeLabelTypographyRevision += 1;
         updateRouteLabelSafeArea();
         // An orientation flip can cross the shared query without changing the
         // canvas size, so the projection cache has to be invalidated by hand or
@@ -6692,6 +6734,7 @@ export function ParticleEarthScene({
       setLabelLegibility(settings: EarthLabelLegibility | undefined) {
         if (settings === currentLabelLegibility) return;
         currentLabelLegibility = settings;
+        routeLabelTypographyRevision += 1;
         host.toggleAttribute("data-legible-labels", Boolean(settings));
         host.toggleAttribute("data-label-contrast", Boolean(settings?.increasedContrast));
         if (settings) {
@@ -6700,6 +6743,7 @@ export function ParticleEarthScene({
           if (labelMeasure) labelMeasure.font = `${weight} ${settings.fontSize}px system-ui, sans-serif`;
           host.style.setProperty("--earth-label-size", `${settings.fontSize}px`);
           host.style.setProperty("--earth-label-weight", String(weight));
+          host.style.setProperty("--earth-route-label-weight", settings.boldText ? "700" : "500");
         }
         routeProjectionRevision += 1;
         wakeRenderLoop();
