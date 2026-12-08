@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { verifyProviderIdToken } from "better-auth/oauth2";
 import { apple, type AppleOptions } from "better-auth/social-providers";
 import { serverConfig, type ServerConfig } from "../config";
 import { db } from "../db/client";
@@ -19,11 +20,12 @@ export { APPLE_PROVIDER_ID };
  *
  * Better Auth owns the authorization request, `state`, the `form_post`
  * callback and the token exchange. It does NOT own the ID-token checks by
- * itself: the pinned 1.6.23 `apple` adapter splits them the same way the
- * `google` one does -- `verifyIdToken()` runs `jwtVerify()` against Apple's
- * JWKS with Apple's issuer, this audience and a one-hour maximum token age,
- * while `getUserInfo()` merely `decodeJwt()`s the same string, and
- * `api/routes/callback.mjs` calls only `getUserInfo()`. So this module runs the
+ * itself: the pinned 1.7.29 `apple` adapter splits them the same way the
+ * `google` one does -- its declared `idToken` config makes
+ * `verifyProviderIdToken()` run `jwtVerify()` against Apple's JWKS with
+ * Apple's issuer, this audience and a one-hour maximum token age, while
+ * `getUserInfo()` merely `decodeJwt()`s the same string, and
+ * `oauth2/callback.mjs` calls only `getUserInfo()`. So this module runs the
  * verification half first and refuses the callback when it fails, then carries
  * the verified identity across to Startrips' own `account_identity_ownerships`
  * row through the shared pending-identity bridge.
@@ -40,7 +42,7 @@ export { APPLE_PROVIDER_ID };
  * #350: the account this Apple subject is ALREADY bound to, if any.
  *
  * Apple sends `email` only on the very first authorization. Every later one
- * carries the stable `sub` and nothing else, and the pinned 1.6.23
+ * carries the stable `sub` and nothing else, and the pinned 1.7.29
  * `api/routes/callback.mjs` refuses `!userInfo.email` with `email_not_found`
  * BEFORE it looks the provider account up -- so without this, a returning
  * Apple user could never sign in again, which #350's second acceptance bullet
@@ -108,13 +110,13 @@ export function appleSignInOptions(
     },
     disableImplicitSignUp: true,
     // #350 owner decision B. This override exists only for the direct
-    // `/sign-in/social` `idToken` path: the pinned 1.6.23 router calls
-    // `verifyIdToken` there and nowhere else that is reachable here --
-    // `api/routes/callback.mjs` calls only `getUserInfo`, and the other caller,
-    // `/link-social`, is in `STARTRIPS_DISABLED_IDENTITY_PATHS`. So the
-    // authorization-code flow, which is already single-use through its own
-    // `code` and `state`, is untouched, and the path that has no such
-    // protection gains it.
+    // `/sign-in/social` `idToken` path: the pinned 1.7 router calls
+    // `verifyIdToken` (through `verifyProviderIdToken`) there and nowhere else
+    // that is reachable here -- `oauth2/callback.mjs` calls only
+    // `getUserInfo`, and the other caller, `/link-social`, is in
+    // `STARTRIPS_DISABLED_IDENTITY_PATHS`. So the authorization-code flow,
+    // which is already single-use through its own `code` and `state`, is
+    // untouched, and the path that has no such protection gains it.
     //
     // The adapter's own checks run FIRST, through the base provider built
     // without this override, so there is no recursion and a token that fails
@@ -122,12 +124,7 @@ export function appleSignInOptions(
     // ordering is what keeps a forged token from occupying the digest a
     // genuine one would later need.
     async verifyIdToken(token: string, nonce?: string) {
-      let verified = false;
-      try {
-        verified = await baseProvider.verifyIdToken(token, nonce);
-      } catch {
-        verified = false;
-      }
+      const verified = await verifyProviderIdToken(baseProvider, token, nonce);
       if (!verified) return false;
       const consumed = await consumeVerifiedIdToken({
         providerId: APPLE_PROVIDER_ID,
@@ -143,9 +140,10 @@ export function appleSignInOptions(
       return consumed;
     },
     async getUserInfo(tokens) {
-      const info = await verifiedUserInfo(baseProvider, APPLE_PROVIDER_ID, tokens);
-      const subject = info?.user?.id === undefined ? "" : String(info.user.id);
-      if (info && subject && (info.user.email ?? null) === null) {
+      const verified = await verifiedUserInfo(baseProvider, APPLE_PROVIDER_ID, tokens);
+      if (!verified) return null;
+      const { info, subject } = verified;
+      if ((info.user.email ?? null) === null) {
         // A returning authorization that carried no email. Recover the bound
         // account by subject, or leave the refusal in place.
         const bound = await boundIdentityEmail(subject);
@@ -164,21 +162,19 @@ export function appleSignInOptions(
           user: { ...info.user, email: bound.email, emailVerified: bound.emailVerified },
         };
       }
-      if (info && subject) {
-        const email = info.user.email ?? null;
-        rememberVerifiedProviderIdentity({
-          providerId: APPLE_PROVIDER_ID,
-          subject,
-          email,
-          // An unverified or absent provider email must never present as a
-          // verified one: `accountIdentityLoginUsable` reads this flag directly.
-          // A Hide My Email relay address is verified BY Apple, so it arrives
-          // true here; what must never happen is it matching an existing
-          // account by address, which the disabled implicit-linking policy in
-          // `auth.ts` is what prevents.
-          emailVerified: Boolean(info.user.emailVerified) && email !== null,
-        });
-      }
+      const email = info.user.email ?? null;
+      rememberVerifiedProviderIdentity({
+        providerId: APPLE_PROVIDER_ID,
+        subject,
+        email,
+        // An unverified or absent provider email must never present as a
+        // verified one: `accountIdentityLoginUsable` reads this flag directly.
+        // A Hide My Email relay address is verified BY Apple, so it arrives
+        // true here; what must never happen is it matching an existing
+        // account by address, which the disabled implicit-linking policy in
+        // `auth.ts` is what prevents.
+        emailVerified: Boolean(info.user.emailVerified) && email !== null,
+      });
       return info;
     },
   };

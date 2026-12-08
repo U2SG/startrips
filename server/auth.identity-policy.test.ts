@@ -7,12 +7,12 @@ import {
 } from "./auth";
 
 describe("Better Auth account identity safety configuration", () => {
-  it("stays pinned to Better Auth 1.6.23", () => {
+  it("stays pinned to Better Auth 1.7.29", () => {
     const pkg = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8")) as {
       dependencies: Record<string, string>;
     };
-    expect(pkg.dependencies["better-auth"]).toBe("1.6.23");
-    expect(pkg.dependencies["@better-auth/drizzle-adapter"]).toBe("1.6.23");
+    expect(pkg.dependencies["better-auth"]).toBe("1.7.29");
+    expect(pkg.dependencies["@better-auth/drizzle-adapter"]).toBe("1.7.29");
   });
 
   it("turns off implicit/native account management so email equality cannot link identities", () => {
