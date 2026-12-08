@@ -272,9 +272,13 @@ async function recordEnrollmentReceipt(
  * in with the first password or proves recent control again.
  *
  * One window stays open and is accepted deliberately. Two grants can both pass
- * the credential-less precondition before either writes; the loser is answered
- * by Better Auth or by the unique index and records its own already-set
- * refusal. If that loser instead dies before recording, and retries in the
+ * the credential-less precondition before either writes. When the user has no
+ * `credential` row, the loser is answered by Better Auth or by the unique index
+ * and records its own already-set refusal. When the user already has their own
+ * `credential` row with an empty password, Better Auth 1.7.29's `setPassword`
+ * updates that row in place, so both grants UPDATE it, the last write wins and
+ * both return enrolled; it is the same user's own row and they hold the last
+ * password they set, so the impact is low. If a loser of the insert race instead dies before recording, and retries in the
  * interval after the winner's credential commits but before the winner writes
  * its receipt, it will attribute the credential to itself. It cannot corrupt
  * anything — the unique index still permits exactly one credential, and the
@@ -443,7 +447,8 @@ export async function enrollAccountPassword(values: {
     // authorization commits with it (the `unlinkAccountIdentity` precedent).
     // The predicate matches Better Auth's own `setPassword` lookup exactly — a
     // `credential` row whose password is null is not a usable credential to it
-    // either, and falls through to the linking path below.
+    // either. With Better Auth 1.7.29, `setPassword` updates the user's own
+    // empty-password `credential` row in place rather than linking a new one.
     const credentials = await transaction
       .select({ password: authAccount.password })
       .from(authAccount)

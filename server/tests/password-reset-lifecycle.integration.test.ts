@@ -18,7 +18,7 @@ import { db, pool } from "../db/client";
 
 /**
  * #425: the native Better Auth password-reset lifecycle, proven end to end
- * against the pinned 1.6.23 endpoints. Nothing here introduces a second reset
+ * against the pinned 1.7.29 endpoints. Nothing here introduces a second reset
  * token store or a second password hash path — the point is that the
  * configuration already on `main` actually delivers the guarantees #344 needs:
  * anti-enumeration, a one-time expiring credential, single-winner concurrency,

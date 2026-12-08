@@ -20,7 +20,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
  * and its JWKS document, and THROWS on any other external host, so a
  * regression that reaches the real network fails loudly instead of quietly
  * depending on it. Everything above the transport -- state, PKCE, the
- * authorization URL, the profile mapping -- is the pinned Better Auth 1.6.23
+ * authorization URL, the profile mapping -- is the pinned Better Auth 1.7.29
  * adapter doing its own work.
  *
  * The ID tokens are really RS256-signed against a keypair generated here and
@@ -642,7 +642,7 @@ describe("google sign-in", () => {
   it("trusts only this deployment's own origin as a return target", async () => {
     // Better Auth validates `callbackURL` / `errorCallbackURL` with exactly this
     // predicate before it issues an authorization URL. Asserting the predicate
-    // rather than a request is deliberate: 1.6.23 skips the URL half of its
+    // rather than a request is deliberate: 1.7.29 skips the URL half of its
     // origin middleware whenever `NODE_ENV=test`, so a request-level assertion
     // here would pass for the wrong reason and prove nothing about production.
     const context = await auth.$context;
@@ -814,8 +814,8 @@ describe("explicit google bind", () => {
  *
  * Everything else here drives the authorization-code flow, where `code` and
  * `state` are each single-use and a replay dies on the state. The native path
- * has neither: the pinned 1.6.23 `api/routes/sign-in.mjs` runs
- * `provider.verifyIdToken(token, nonce)` and signs the subject in, and
+ * has neither: the pinned 1.7.29 `api/routes/sign-in.mjs` runs
+ * `verifyProviderIdToken(provider, token, nonce)` and signs the subject in, and
  * verification answers only "did Google mint this for this audience". So the
  * same still-valid token, posted again from any client, used to be a second
  * successful authentication. `googleSignInOptions` now spends the token

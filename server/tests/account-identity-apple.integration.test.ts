@@ -47,7 +47,7 @@ import { db, pool } from "../db/client";
  * #350: Sign in with Apple against a fake Apple, with the real provider.
  *
  * `apple-test-environment` configures a complete Apple credential before
- * `../app` loads, so `auth.ts` registers the pinned Better Auth 1.6.23 `apple`
+ * `../app` loads, so `auth.ts` registers the pinned Better Auth 1.7.29 `apple`
  * adapter for real. Only the network is fake: `globalThis.fetch` answers
  * Apple's token endpoint and JWKS. Everything the assertions are about --
  * `state`, the token exchange, id-token issuer/audience/age/nonce
@@ -444,7 +444,7 @@ describe("Apple sign-in", () => {
   });
 
   // #350 keeps Apple's three intents three, exactly as #349 does for Google:
-  // without `disableImplicitSignUp` the pinned 1.6.23 callback would let an
+  // without `disableImplicitSignUp` the pinned 1.7.29 callback would let an
   // unrecognised subject arriving through the SIGN-IN button silently register
   // a new Startrips user and Atlas.
   it("refuses to register an unknown subject that arrived without the sign-up intent", async () => {
