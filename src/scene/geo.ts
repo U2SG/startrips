@@ -409,15 +409,17 @@ export type SphericalRouteFocus = {
   zoom: number;
 };
 
+const ROUTE_FOCUS_ZOOM_STOPS = [
+  [0, 1.72],
+  [8, 1.58],
+  [20, 1.34],
+  [40, 1.06],
+  [70, 0.82],
+] as const;
+
 export function routeFocusZoomForAngularRadius(angularRadius: number) {
   const degrees = Math.max(0, angularRadius) * 180 / Math.PI;
-  const stops = [
-    [0, 1.72],
-    [8, 1.58],
-    [20, 1.34],
-    [40, 1.06],
-    [70, 0.82],
-  ] as const;
+  const stops = ROUTE_FOCUS_ZOOM_STOPS;
   if (degrees <= stops[0][0]) return stops[0][1];
   for (let index = 1; index < stops.length; index += 1) {
     const [nextDegrees, nextZoom] = stops[index];

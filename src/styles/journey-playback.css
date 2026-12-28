@@ -915,3 +915,118 @@
     background-color: var(--control-fill-hover);
   }
 }
+
+/* One stage on the phone. The lower third belongs to the destination while
+   travelling, then to the controls. The globe remains visible until a frame
+   is ready to take its place. */
+.living-atlas.is-playback[data-mobile-v2="on"] > :is(.mobile-v2__chrome, .mobile-v2__header) {
+  visibility: hidden;
+}
+
+.journey-playback[data-mobile-v2="on"] {
+  background: transparent;
+  isolation: isolate;
+  --playback-chapter-padding-inline: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+}
+
+.journey-playback[data-mobile-v2="on"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: #020908;
+  opacity: 0.08;
+  transition: opacity var(--motion-content) var(--motion-ease-out);
+}
+
+.journey-playback[data-mobile-v2="on"][data-playback-phase="media"]:has([data-presented-asset])::before {
+  opacity: 1;
+}
+
+.journey-playback[data-mobile-v2="on"]:is([data-playback-phase="intro"], [data-playback-phase="outro"])::before {
+  opacity: 0.25;
+}
+
+.journey-playback[data-mobile-v2="on"] :is(.journey-playback__intro, .journey-playback__outro, .journey-playback__travel) {
+  position: absolute;
+  bottom: calc(var(--playback-controls-reserve) + 4svh);
+  inset-inline: max(7vw, env(safe-area-inset-left)) max(7vw, env(safe-area-inset-right));
+  text-align: start;
+  text-shadow: 0 2px 16px #020908;
+  pointer-events: none;
+}
+
+.journey-playback[data-mobile-v2="on"] :is(.journey-playback__intro-brand, .journey-playback__outro-brand) {
+  position: absolute;
+  left: max(7vw, env(safe-area-inset-left));
+  top: calc(18px + env(safe-area-inset-top));
+  margin: 0;
+  padding: 0;
+}
+
+.journey-playback[data-mobile-v2="on"] :is(.journey-playback__intro, .journey-playback__outro, .journey-playback__travel) :is(h2, h3) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--startrips-starlight);
+  font: 400 clamp(26px, min(10vw, 6svh), 54px)/1.2 var(--archive-serif);
+  letter-spacing: -0.035em;
+}
+
+.journey-playback[data-mobile-v2="on"] :is(.journey-playback__stop-cue, .journey-playback__travel-cue, .journey-playback__route-hint) {
+  display: none;
+}
+
+.journey-playback[data-mobile-v2="on"] :is(.journey-playback__travel, .journey-playback__stop) p {
+  color: var(--playback-color);
+  font-size: 10px;
+}
+
+.journey-playback[data-mobile-v2="on"] .journey-playback__stop {
+  justify-self: start;
+  max-width: calc(100% - 164px);
+  padding-inline-start: 6vw;
+  text-align: start;
+}
+.journey-playback[data-mobile-v2="on"] .journey-playback__stop :is(p, h3, blockquote) {
+  margin-inline: 0;
+}
+.journey-playback[data-mobile-v2="on"] .journey-playback__stop.is-receded:not(:has(blockquote)) {
+  opacity: 0;
+}
+.journey-playback[data-mobile-v2="on"] :is(.playback-media-presentation__slot, .journey-playback__chapter-aperture-frame) {
+  inset: 0;
+}
+.journey-playback[data-mobile-v2="on"] :is(.playback-media-presentation__slot, .journey-playback__chapter-aperture-frame) > :is(img, video, canvas) {
+  filter: none;
+}
+.journey-playback-flight {
+  position: fixed;
+  z-index: var(--z-modal-300);
+  pointer-events: none;
+  object-fit: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .journey-playback[data-mobile-v2="on"]::before { transition: none; }
+}
+
+/* Reserve a real flexible column for the scrubber, including 320px phones. */
+.journey-playback[data-mobile-v2="on"] .journey-playback__controls {
+  width: min(380px, calc(100% - 20px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  grid-template-columns: repeat(3, var(--control-height)) 64px minmax(44px, 1fr);
+  gap: var(--mobile-control-cluster-gap);
+  padding-inline: 8px;
+}
+.journey-playback[data-mobile-v2="on"] :is(.journey-playback__progress, .journey-playback__tempo) {
+  min-width: 0;
+}
+
+/* A video decoder may paint before its trim position is ready. Keep the map
+   visible until the first frame is eligible for this chapter's entrance. */
+.journey-playback[data-mobile-v2="on"] [data-media-presentation="waiting"]:not([data-presented-asset]) [data-media-slot] video {
+  visibility: hidden;
+}

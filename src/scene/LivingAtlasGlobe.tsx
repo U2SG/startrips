@@ -203,7 +203,7 @@ export type LivingAtlasGlobeProps = {
   focusEnabled?: boolean;
   /** An unfinished Playback focus may continue after Detail takes ownership. */
   focusFlightPending?: boolean;
-  focusFlightProfile?: PlaybackTravelChoreography;
+  focusFlightProfile?: PlaybackTravelChoreography | "overview";
   focusColor?: string;
   journeyRoutes: readonly JourneyRoute[];
   /** Marker disclosure only; route geometry always uses all Journey Route Points. */
@@ -1283,7 +1283,7 @@ export function LivingAtlasGlobe({
               focusRevision={focusRevision}
               focusEnabled={focusEnabled}
               focusFlightPending={focusFlightPending}
-              focusFlightProfile={focusFlightProfile}
+              focusFlightProfile={focusFlightProfile === "overview" ? undefined : focusFlightProfile}
               reduceMotion={reduceMotion}
               labelLegibility={labelLegibility}
               language={detailLanguage}

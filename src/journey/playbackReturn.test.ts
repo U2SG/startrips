@@ -147,6 +147,23 @@ describe("playback return handoff", () => {
     })).toBeNull();
   });
 
+  it("returns direct mobile playback to the globe without changing desktop or Story exits", () => {
+    const committedPosition = { journeyId: journey.id, routePointId: "point-a", assetId: "asset-a" };
+    const exit = (source: typeof entry.source, currentIntentRevision = 7) => resolvePlaybackReturn({
+      entry: capturePlaybackEntry({ ...entry, source }),
+      committedPosition,
+      reason: "exited",
+      currentIntentRevision,
+      journeys: [journey],
+    });
+    expect(exit("mobile-sheet")).toMatchObject({
+      surface: "atlas", reason: "exited", journeyId: journey.id, storySnapState: "closed", assetId: null,
+    });
+    expect(exit("mobile-sheet", 8)).toBeNull();
+    expect(exit("atlas")).toMatchObject({ surface: "story", ...committedPosition });
+    expect(exit("story")).toMatchObject({ surface: "story", ...committedPosition });
+  });
+
   it("returns a manual exit to the last presented media but natural completion to Journey context", () => {
     const committedPosition = { journeyId: journey.id, routePointId: "point-a", assetId: "asset-a" };
     expect(resolvePlaybackReturn({

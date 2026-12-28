@@ -63,6 +63,7 @@ import {
   isGlobeUpright,
   isProjectedPointInsideViewport,
   nearestEquivalentRotation,
+  stepPlaybackPointFlight,
   releaseFailedParticleRefinementRequest,
   selectRenderableJourneyRoutes,
   selectRouteLabelPointIndexes,
@@ -407,6 +408,43 @@ describe("ParticleEarthScene contracts", () => {
       zoom: 1,
       route: null,
     });
+  });
+
+  it("backs out over a long mobile crossing and settles into the stop without a zoom cut", () => {
+    const target = { rotationX: 0.4, rotationY: Math.PI * 0.75, zoom: 2 };
+    let flight = {
+      pitch: { position: 0, velocity: 0 },
+      yaw: { position: 0, velocity: 0 },
+      zoom: { position: 2, velocity: 0 },
+    };
+    const samples: number[] = [];
+    for (let i = 0; i < 90; i++) {
+      flight = stepPlaybackPointFlight(flight, target, 1 / 60, 4.4);
+      samples.push(flight.zoom.position);
+    }
+    expect(samples[0]).toBeGreaterThan(1.95);
+    expect(Math.min(...samples)).toBeLessThan(1.5);
+    expect(Math.max(...samples)).toBeLessThanOrEqual(2);
+    expect(flight.pitch.position).toBeCloseTo(target.rotationX, 3);
+    expect(flight.yaw.position).toBeCloseTo(target.rotationY, 3);
+    expect(flight.zoom.position).toBeCloseTo(target.zoom, 2);
+  });
+
+  it("keeps the antimeridian crossing short and carries momentum into a reversal", () => {
+    const start = Math.PI - 0.03;
+    const target = { rotationX: 0, rotationY: nearestEquivalentRotation(start, -start), zoom: 2 };
+    const moving = stepPlaybackPointFlight({
+      pitch: { position: 0, velocity: 0 },
+      yaw: { position: start, velocity: 0 },
+      zoom: { position: 1.72, velocity: 0 },
+    }, target, 0.05, 7.2);
+    expect(moving.yaw.position).toBeGreaterThan(start);
+    expect(moving.zoom.position).toBeGreaterThan(1.72);
+    const reverse = { ...target, rotationY: start };
+    const turning = stepPlaybackPointFlight(moving, reverse, 1 / 120, 7.2);
+    expect(turning.yaw.position).toBeGreaterThan(moving.yaw.position);
+    expect(turning.yaw.velocity).toBeLessThan(moving.yaw.velocity);
+    expect(stepPlaybackPointFlight(turning, reverse, 0.3, 7.2).yaw.velocity).toBeLessThan(0);
   });
 
   it("publishes the camera owner as the Dive anchor before route or point focus", () => {

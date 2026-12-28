@@ -49,7 +49,21 @@ await page.route("**/api/home-bases",route=>route.fulfill(json({periods:[]})));
 await page.route("**/api/media-evidence/*",route=>route.fulfill(json({evidence:{mediaAssetId:new URL(route.request().url()).pathname.split('/').at(-1),revision:0,recorded:{spatial:{source:"unknown",granularity:"unknown",latitude:null,longitude:null,accuracyMeters:null,label:null},captureTime:{source:"unknown",timezone:"unknown",local:null,instant:null,offsetMinutes:null}},display:{hidden:false,correction:null},effective:null,updatedAt:null}})));
 
 await page.route("**/api/home-bases/dismissal",route=>route.fulfill(json({dismissals:[]})));
-await page.route("**/api/uploads/assets/*/read-url",route=>route.fulfill(json({url:`${origin}/artworks/${route.request().url().includes(id(100)) ? "hokusai-wave.jpg" : "monet-water-lilies.jpg"}`,expiresAt:"2099-01-01T00:00:00.000Z"})));
+// The reload and tab teardown below can retire the requesting frame while
+// prefetch is in flight. Serve the same fixture for single and batched reads
+// without evaluating a second fetch in that frame.
+async function installStoryReads(tab, artwork) {
+ const read = assetId => ({url:`${origin}/artworks/${artwork(assetId)}`,expiresAt:"2099-01-01T00:00:00.000Z"});
+ await tab.route("**/api/uploads/assets/*/read-url", route => {
+  const assetId = new URL(route.request().url()).pathname.split("/").at(-2);
+  return route.fulfill(json(read(assetId)));
+ });
+ await tab.route("**/api/uploads/assets/read-urls", route => {
+  const {assetIds} = route.request().postDataJSON();
+  return route.fulfill(json({reads:Object.fromEntries(assetIds.map(assetId => [assetId,read(assetId)]))}));
+ });
+}
+await installStoryReads(page, assetId => assetId === id(100) ? "hokusai-wave.jpg" : "monet-water-lilies.jpg");
 const activeReader = () => page.evaluate(()=>document.querySelector('.journey-book-3d') ? "book-3d" : document.querySelector('.journey-book') ? "book" : document.querySelector('.journey-stream') ? "stream" : document.querySelector('.journey-story') ? "classic" : "none");
 async function swipeUp(element, distance=180){
  const box=await element.boundingBox();assert.ok(box);
@@ -322,7 +336,7 @@ try {
  // including changes while this owner is already in the editor.
  settings=await page.context().newPage();
  await settings.route('**/api/auth/get-session',route=>route.fulfill(json(null)));
- await settings.route('**/api/uploads/assets/*/read-url',route=>route.fulfill(json({url:`${origin}/artworks/monet-water-lilies.jpg`,expiresAt:'2099-01-01T00:00:00.000Z'})));
+ await installStoryReads(settings, () => "monet-water-lilies.jpg");
  await settings.goto(`${origin}/?qaState=journey-story&qaClassicControls=1`,{waitUntil:'networkidle'});
  const localEntry=settings.locator('[data-mobile-classic-view-entry]');
  const dialog=page.getByRole('dialog',{name:'导出旅程短片',exact:true});

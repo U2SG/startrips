@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { rewindPlaybackMediaElement, syncPlaybackMediaElement } from "./mediaPlaybackSync";
+import { primePlaybackVideoFrame, rewindPlaybackMediaElement, syncPlaybackMediaElement } from "./mediaPlaybackSync";
 
 describe("rewindPlaybackMediaElement", () => {
   it("pauses and rewinds a completed soundtrack before replay", () => {
@@ -64,5 +64,27 @@ describe("syncPlaybackMediaElement", () => {
       onPlayFailure,
     );
     expect(onPlayFailure).toHaveBeenCalledOnce();
+  });
+});
+
+describe("primePlaybackVideoFrame", () => {
+  it("requests a silent first frame, pauses synchronously and restores audio before trim", () => {
+    const events: string[] = [];
+    const video = {
+      muted: false, paused: true, readyState: 1, currentTime: 2.3,
+      play() { events.push(this.muted ? "silent" : "audible"); return Promise.reject(new Error("paused")); },
+      pause() { events.push("pause"); },
+    };
+    primePlaybackVideoFrame(video);
+    expect(events).toEqual(["silent", "pause"]);
+    expect(video).toMatchObject({ muted: false, currentTime: 2.3 });
+  });
+
+  it("leaves a running or already decoded video alone", () => {
+    const video = { muted: true, play: vi.fn(), pause: vi.fn() };
+    primePlaybackVideoFrame({ ...video, paused: false, readyState: 1 });
+    primePlaybackVideoFrame({ ...video, paused: true, readyState: 2 });
+    expect(video.play).not.toHaveBeenCalled();
+    expect(video.pause).not.toHaveBeenCalled();
   });
 });

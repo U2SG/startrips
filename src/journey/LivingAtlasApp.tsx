@@ -467,6 +467,7 @@ export function capturePlaybackEntryForContext(
   storyRoutePointId: string | null,
   observation: StoryLogicalObservation | null,
   intentRevision: number,
+  atlasSource: "atlas" | "mobile-sheet" = "atlas",
 ): PlaybackEntry {
   const storyOwnsEntry = storyJourneyId === journeyId;
   // Entry surface and last observed Story media are deliberately independent.
@@ -480,7 +481,7 @@ export function capturePlaybackEntryForContext(
       ?? (storyOwnsEntry ? storyRoutePointId : null),
     assetId: currentObservation?.assetId ?? null,
     intentRevision,
-    source: storyOwnsEntry ? "story" : "atlas",
+    source: storyOwnsEntry ? "story" : atlasSource,
     storySnapState: currentObservation?.storySnapState
       ?? (storyOwnsEntry ? "expanded" : "closed"),
   });
@@ -1618,7 +1619,7 @@ export function LivingAtlasApp({
   useMobileSurfaceHistory(
     isMobileV2 && mobileSheetJourneyId !== null,
     "journey-sheet",
-    () => setMobileSheetJourneyId(null),
+    closeMobileJourneySheet,
   );
   useMobileSurfaceHistory(
     isMobileV2 && mobilePickerOpen,
@@ -1736,13 +1737,13 @@ export function LivingAtlasApp({
   );
   const mobileSheetChildActive = mobileSheetStoryActive || routePointContextVisible;
   const mobileSheetDialogRef = useModalFocus<HTMLElement>(
-    () => setMobileSheetJourneyId(null),
+    closeMobileJourneySheet,
     mobileSheetActive,
     mobileSheetChildActive,
   );
   const mobileSheetDetents = useMobileSheetDetents(
     mobileSheetDialogRef,
-    () => setMobileSheetJourneyId(null),
+    closeMobileJourneySheet,
     mobileSheetJourneyId,
   );
   const crossPointReading = resolveCrossPointReading(
@@ -2446,7 +2447,7 @@ export function LivingAtlasApp({
   // are never part of the mobile state machine.
   useEffect(() => {
     if (!isMobileV2) {
-      setMobileSheetJourneyId(null);
+      closeMobileJourneySheet();
       setMobilePickerOpen(false);
       setMobileMoreOpen(false);
       return;
@@ -2650,7 +2651,6 @@ export function LivingAtlasApp({
   }, [activeJourney?.id]);
   useEffect(() => {
     setPlaybackModeMenuJourneyId(null);
-    setPlaybackOverBudgetChoice(null);
   }, [activeJourney?.id]);
   useEffect(() => {
     setPlaybackOverBudgetChoice((current) => {
@@ -2944,6 +2944,10 @@ export function LivingAtlasApp({
     setStoryJourneyId(resolution.journeyId);
   }, [journeys, playbackPendingMode, playbackSession.journeyId, timeCursor.selectJourney]);
   const mobileSheetJourney = journeys.find((journey) => journey.id === mobileSheetJourneyId) ?? null;
+  const sheetPlaybackPending = !storyJourneyId && playbackPendingMode?.journeyId === mobileSheetJourneyId
+    ? playbackPendingMode : null;
+  const sheetPlaybackOverBudget = !storyJourneyId && playbackOverBudgetChoiceIsCurrent
+    && playbackOverBudgetChoice?.journeyId === mobileSheetJourneyId;
 
   const playbackCameraTarget = playbackSession.cameraCommand?.target ?? null;
   const playbackJourneyRoute = routes.find((route) => route.id === playbackSession.journeyId) ?? null;
@@ -3308,7 +3312,7 @@ export function LivingAtlasApp({
 
   function openShareSurface(lockedJourneyId: string | null, prefill?: ShareDialogPrefill) {
     shareRestoreAtlasTriggerRef.current = true;
-    setMobileSheetJourneyId(null);
+    closeMobileJourneySheet();
     const target = prefill ? { lockedJourneyId, prefill, prefillKey: Date.now() } : { lockedJourneyId };
     if (storyJourneyId !== null) {
       closeJourneyStory(null, () => setShareTarget(target));
@@ -3479,6 +3483,11 @@ export function LivingAtlasApp({
     setPlaybackCameraSettledRevision(null);
   }
 
+  function closeMobileJourneySheet() {
+    if (mobileSheetJourneyId && !storyJourneyId) cancelStoryPlaybackPreparation(mobileSheetJourneyId);
+    setMobileSheetJourneyId(null);
+  }
+
   function cancelStoryPlaybackPreparation(journeyId: string) {
     if (playbackPendingMode?.journeyId !== journeyId
       && playbackOverBudgetChoice?.journeyId !== journeyId) return;
@@ -3501,6 +3510,10 @@ export function LivingAtlasApp({
     clearHomeBaseContext();
     const journey = journeys.find((candidate) => candidate.id === journeyId) ?? null;
     if (!journey) return;
+    // The sheet pins its Journey while the timeline behind it may keep
+    // advancing. Claim that Journey only on an explicit playback request.
+    const fromSheet = mobileSheetActive && mobileSheetJourneyId === journeyId && !storyJourneyId;
+    if (fromSheet) timeCursor.selectJourney(journeyId);
     const preparationRevision = ++playbackPreparationRevisionRef.current;
     setPlaybackPreparationErrorId(null);
     setDraftPlaybackPreview(null);
@@ -3528,7 +3541,7 @@ export function LivingAtlasApp({
           journeyId,
           planningContentFingerprint: quickRecapPlanningContentFingerprint(journey),
         });
-        setPlaybackModeMenuJourneyId(storyJourneyId === journeyId ? null : journeyId);
+        if (!fromSheet) setPlaybackModeMenuJourneyId(storyJourneyId === journeyId ? null : journeyId);
         return;
       }
       if (!quickRecap) {
@@ -3551,6 +3564,7 @@ export function LivingAtlasApp({
       storyRoutePointId,
       storyObservationRef.current,
       entryRevision,
+      fromSheet ? "mobile-sheet" : "atlas",
     );
 
     const cachedRead = cachedSoundtrackRead(journey);
@@ -3797,7 +3811,9 @@ export function LivingAtlasApp({
                 setPlaybackCameraSettledRevision(revision);
               }
             }}
-            focusFlightProfile={playbackCameraTarget?.kind === "point" ? playbackCameraTarget.choreography : undefined}
+            focusFlightProfile={playbackCameraTarget?.kind === "point"
+              ? playbackCameraTarget.choreography ?? (isMobileV2 ? "nearby" : undefined)
+              : isMobileV2 && playbackCameraTarget?.kind === "route" ? "overview" : undefined}
             focusColor={draftPlaybackOwnsSession ? playbackSourceJourney?.lightColor : focusPresentation.journey?.lightColor}
             journeyRoutes={routes}
             routeEditingEnabled={canEditJourney && mutations !== null && !draftRoute && !playbackActive && !globePickActive && storyJourneyId === null}
@@ -4355,7 +4371,7 @@ export function LivingAtlasApp({
           inert={mobileSheetChildActive || undefined}
           aria-hidden={mobileSheetChildActive || undefined}
         >
-          <button className="mobile-v2__sheet-backdrop" type="button" tabIndex={-1} aria-label="关闭旅程详情" onClick={() => setMobileSheetJourneyId(null)} />
+          <button className="mobile-v2__sheet-backdrop" type="button" tabIndex={-1} aria-label="关闭旅程详情" onClick={closeMobileJourneySheet} />
           <section
             ref={mobileSheetDialogRef}
             tabIndex={-1}
@@ -4379,11 +4395,51 @@ export function LivingAtlasApp({
               <h2 id="mobile-v2-sheet-title">{mobileSheetJourney.title}</h2>
               <span>{mobileSheetJourney.routePoints[0]?.label ?? "未命名起点"}{mobileSheetJourney.routePoints.length > 1 ? ` → ${mobileSheetJourney.routePoints.at(-1)?.label ?? "未命名终点"}` : ""}</span>
             </div>
-            <JourneyCardMedia
-              journey={mobileSheetJourney}
-              reduceMotion={reduceMotion}
-              readMedia={readMedia}
-            />
+            <div className="mobile-v2__sheet-cover">
+              <JourneyCardMedia
+                journey={mobileSheetJourney}
+                reduceMotion={reduceMotion}
+                readMedia={readMedia}
+              />
+              <div className="mobile-v2__sheet-playback" role="group" aria-label="选择播放方式">
+                {sheetPlaybackPending || sheetPlaybackOverBudget ? (
+                  <>
+                    <span role="status">{sheetPlaybackOverBudget
+                      ? "当前回顾时长放不下所有必要的旅程点。"
+                      : playbackPreparingId === mobileSheetJourney.id ? "正在准备配乐…"
+                        : playbackPreparationErrorId === mobileSheetJourney.id ? "配乐暂时无法准备，请重试。"
+                          : sheetPlaybackPending?.fallbackMessage ?? "配乐已准备好。"}</span>
+                    <button type="button" onClick={() => cancelStoryPlaybackPreparation(mobileSheetJourney.id)}>
+                      {sheetPlaybackOverBudget ? "取消" : "取消准备"}
+                    </button>
+                    <button
+                      ref={sheetPlaybackOverBudget ? playbackOverBudgetActionRef : undefined}
+                      type="button"
+                      data-playback-mode-option={sheetPlaybackPending?.mode ?? "full"}
+                      disabled={playbackPreparingId === mobileSheetJourney.id}
+                      onClick={() => startPlayback(mobileSheetJourney.id, sheetPlaybackPending?.mode ?? "full",
+                        sheetPlaybackPending?.fallbackMessage)}
+                    >
+                      {sheetPlaybackOverBudget ? "" : playbackPreparationErrorId === mobileSheetJourney.id
+                        ? "重试" : "继续"}{sheetPlaybackPending?.mode === "quick-recap" ? "快速回顾" : "完整播放"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {quickRecapAvailable ? (
+                      <button type="button" data-playback-mode-option="quick-recap"
+                        onClick={() => startPlayback(mobileSheetJourney.id, "quick-recap")}>
+                        <IconPlayerPlay size={15} stroke={1.6} aria-hidden="true" />快速回顾
+                      </button>
+                    ) : null}
+                    <button type="button" data-playback-mode-option="full"
+                      onClick={() => startPlayback(mobileSheetJourney.id, "full")}>
+                      <IconPlayerPlay size={15} fill="currentColor" stroke={1.6} aria-hidden="true" />完整播放
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
             <dl className="mobile-v2__stats">
               <div><dt>路线点</dt><dd>{mobileSheetJourney.routePoints.length}</dd></div>
               <div><dt>媒体</dt><dd>{journeyVisualMedia(mobileSheetJourney).length}</dd></div>
@@ -4397,6 +4453,7 @@ export function LivingAtlasApp({
                 type="button"
                 className="is-primary"
                 onClick={() => {
+                  cancelStoryPlaybackPreparation(mobileSheetJourney.id);
                   openJourneyStory(mobileSheetJourney.id, null, true);
                 }}
               >打开故事 <IconArrowRight size={17} stroke={1.35} aria-hidden="true" /></button>
@@ -5158,6 +5215,8 @@ export function LivingAtlasApp({
         <JourneyPlaybackOverlay
           journey={playbackJourney}
           playbackRoute={playbackJourneyRoute}
+          fromMobileSheet={playbackEntryRef.current?.source === "mobile-sheet"}
+          projectedMarker={projectedRoutePointMarker}
           homeNarrativeContext={playbackHomeNarrativeContext}
           onClose={handlePlaybackClose}
           cameraFollowing={playbackCameraFollowing}
