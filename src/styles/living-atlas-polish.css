@@ -169,3 +169,198 @@
     scale: 0.97;
   }
 }
+
+/* Let the photo and the globe meet without another panel edge. The detail
+   map and the Playback menu retain their own opaque control surfaces. */
+.living-atlas__route-portrait {
+  display: none;
+}
+
+@media (min-width: 981px) {
+  .living-atlas:not(:has(.living-atlas-globe:is([data-earth-dive="blending"], [data-earth-dive="detail"]))) .living-atlas__header {
+    background: linear-gradient(#010707f7, #010707c9 62%, transparent);
+    border-bottom-color: transparent;
+    backdrop-filter: none;
+  }
+
+  .living-atlas .living-atlas__header nav {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  .living-atlas .living-atlas__journey-rail-heading > span {
+    font-size: 21px;
+    color: #edece1;
+  }
+
+  .living-atlas .living-atlas__journey-rail button,
+  .living-atlas .living-atlas__journey-rail button.is-active {
+    background: linear-gradient(90deg, #020808bf, transparent);
+    border-color: transparent;
+  }
+
+  .living-atlas .living-atlas__journey-rail button.is-active strong {
+    color: color-mix(in srgb, var(--journey-color) 76%, white);
+    font-size: clamp(18px, 1.6vw, 24px);
+    line-height: 1.15;
+  }
+}
+
+@media (min-width: 981px) and (min-height: 701px) {
+  .living-atlas .living-atlas__active:not(.has-playback-menu) {
+    --card-top: clamp(98px, calc(50svh - 368px), 20svh);
+    --gutter: clamp(16px, 1.6vw, 26px);
+    width: clamp(284px, 28vw, 422px);
+    height: min(79svh, 760px);
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    justify-content: center;
+  }
+
+  .living-atlas .living-atlas__active:not(.has-playback-menu)::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    inset: -64px -5vw -84px -110px;
+    background: linear-gradient(90deg, transparent, #030d0eee 28%, #030d0e);
+    mask-image: linear-gradient(transparent, black 15% 86%, transparent);
+  }
+
+  .living-atlas__active:not(.has-playback-menu) .living-atlas__active-content {
+    height: 100%;
+    padding-inline: var(--gutter);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .living-atlas__active:not(.has-playback-menu) .living-atlas__active-content > * {
+    flex-shrink: 0;
+  }
+
+  .living-atlas__active:not(.has-playback-menu) .living-atlas__active-media {
+    order: -1;
+    flex: 1 1 0;
+    min-height: 96px;
+    margin: 0 calc(-1 * var(--gutter)) -62px;
+    border: 0;
+    border-radius: 50% 50% 0 0 / min(46%, 210px) min(46%, 210px) 0 0;
+    mask-image: linear-gradient(black 38%, transparent 98%);
+  }
+
+  .living-atlas__active:not(.has-playback-menu) .living-atlas__route-portrait {
+    order: -1;
+    flex: 1 1 0;
+    min-height: 76px;
+    width: 100%;
+    display: block;
+    color: var(--journey-color);
+  }
+
+  .living-atlas__active:not(.has-playback-menu) .living-atlas__active-content > p:first-child {
+    position: relative;
+    font-size: clamp(10px, .84vw, 12px);
+    letter-spacing: .08em;
+    color: color-mix(in srgb, var(--journey-color) 70%, white);
+    text-shadow: 0 1px 5px #020b0b;
+  }
+
+  .living-atlas .living-atlas__active:not(.has-playback-menu) h2 {
+    margin: 10px 0 12px;
+    font-size: clamp(34px, min(3.8vw, 6.25svh), 60px);
+    line-height: 1.12;
+  }
+
+  .living-atlas__active:not(.has-playback-menu) .living-atlas__active-meta {
+    order: 1;
+    margin-top: 14px;
+  }
+
+  .living-atlas__active:not(.has-playback-menu) .living-atlas__active-actions {
+    margin: 22px var(--gutter) 0;
+  }
+}
+
+.living-atlas .living-atlas__active-actions > button:first-child:not(:disabled) {
+  background-color: color-mix(in srgb, var(--journey-color) 30%, #eff4ec);
+  color: #101c1a;
+  border-color: transparent;
+}
+
+.living-atlas .living-atlas__active-actions > button:first-child:is(:hover, :focus-visible, :active):not(:disabled) {
+  background-color: #fffefa;
+}
+
+.living-atlas .living-atlas__active-action-icon {
+  color: inherit;
+}
+
+/* The photograph opens in the direction of travel. Only the loaded pixels
+   are clipped, never the measured cover rectangle or the Story hit area. */
+@media (prefers-reduced-motion: no-preference) {
+  .living-atlas__active[data-switch] .living-atlas__active-media > .is-loaded {
+    animation: atlasExposure var(--motion-content) var(--motion-ease-out) both;
+  }
+
+  .living-atlas__active[data-switch="earlier"] {
+    --exposure-origin: 100%;
+  }
+
+  .living-atlas__active[data-switch] .journey-trace__line,
+  .mobile-v2__chrome:not(:has([data-scrubbing="true"])) .journey-trace__line {
+    animation: atlasInk var(--motion-content) var(--motion-ease-out);
+  }
+}
+
+@keyframes atlasExposure {
+  from { clip-path: circle(2% at var(--exposure-origin, 0%) 62%); opacity: .48; }
+  to { clip-path: circle(150% at var(--exposure-origin, 0%) 62%); opacity: 1; }
+}
+
+@keyframes atlasInk {
+  from { stroke-dasharray: 1; stroke-dashoffset: 1; }
+  to { stroke-dasharray: 1; stroke-dashoffset: 0; }
+}
+
+/* Share the title baseline with the last visible place. Both stay inside
+   the existing 56px swipe row so the globe's safe area never moves. */
+.living-atlas .mobile-v2__chrome::before {
+  background: #030f10f2;
+  backdrop-filter: none;
+  border-radius: 13px;
+}
+
+.living-atlas .mobile-v2__journey-chip {
+  grid-template-columns: clamp(36px, 13vw, 66px) minmax(0, 1fr) 18px;
+  gap: 8px;
+}
+
+.mobile-v2__route-trace {
+  width: 100%;
+  height: 36px;
+  color: var(--journey-color);
+}
+
+.living-atlas .mobile-v2__journey-copy {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.living-atlas .mobile-v2__journey-copy small {
+  grid-column: 1 / -1;
+  color: color-mix(in srgb, var(--journey-color) 68%, white);
+}
+
+.living-atlas .mobile-v2__journey-copy strong {
+  font-size: clamp(18px, 5.4vw, 23px);
+}
+
+.living-atlas .mobile-v2__journey-copy > span {
+  max-width: 5em;
+}

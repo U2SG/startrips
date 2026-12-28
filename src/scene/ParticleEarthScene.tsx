@@ -1207,6 +1207,7 @@ export function buildProjectedRoutePath(
   };
 
   const vertexCount = lifts.length;
+  let previousEndVisible = false;
   for (let vertex = 0; vertex + 1 < vertexCount; vertex += 2) {
     const startRadius = world.radius * (1 + lifts[vertex] * world.liftScale);
     const endRadius = world.radius * (1 + lifts[vertex + 1] * world.liftScale);
@@ -1219,8 +1220,19 @@ export function buildProjectedRoutePath(
     const endWorldY = directions[endOffset + 1] * endRadius;
     const endWorldZ = directions[endOffset + 2] * endRadius;
 
-    const startVisible = projectPoint(startWorldX, startWorldY, startWorldZ, start);
+    // Segment pairs usually share a vertex. Reuse its projection only for
+    // identical geometry, never across a gap or a different arc lift.
+    const shared = vertex > 0 && lifts[vertex - 1] === lifts[vertex]
+      && directions[startOffset - 3] === directions[startOffset]
+      && directions[startOffset - 2] === directions[startOffset + 1]
+      && directions[startOffset - 1] === directions[startOffset + 2];
+    if (shared) {
+      start.x = end.x;
+      start.y = end.y;
+    }
+    const startVisible = shared ? previousEndVisible : projectPoint(startWorldX, startWorldY, startWorldZ, start);
     const endVisible = projectPoint(endWorldX, endWorldY, endWorldZ, end);
+    previousEndVisible = endVisible;
 
     if (startVisible && vertex === 0) pathStart = { x: start.x, y: start.y };
     if (endVisible && vertex + 2 >= vertexCount) pathEnd = { x: end.x, y: end.y };
@@ -2717,6 +2729,7 @@ export function ParticleEarthScene({
       const hitTarget = document.createElementNS("http://www.w3.org/2000/svg", "rect");
       hitTarget.classList.add("particle-earth-route__label-hit");
       hitTarget.setAttribute("aria-hidden", "true");
+      hitTarget.setAttribute("rx", "8");
       const leader = document.createElementNS("http://www.w3.org/2000/svg", "path");
       leader.classList.add("particle-earth-route__leader");
       const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
@@ -3150,6 +3163,7 @@ export function ParticleEarthScene({
           // screen coordinate and routePointIndex below.
           element.style.display = "none";
           element.dataset.journeyRoute = route.id;
+          element.dataset.routePointIndex = String(routePointIndex);
           if (point.id) element.dataset.routePointId = point.id;
           const presentation = resolveRoutePointPresentation({
             routeId: route.id,
@@ -3432,10 +3446,9 @@ export function ParticleEarthScene({
     // ML-09 city labels: GeoNames cities15000 with containment-aware zoom —
     // capitals/province seats first, prefecture cities next, then counties
     // and towns; all labels are clickable for point picking.
-    let cityTierData: { cities: CityPoint[] } | null = null;
+    let cityTierData: { cities: CityPoint[]; capitals: CityPoint[]; prefectures: CityPoint[] } | null = null;
     let cityDetailRequested = false;
     let cityDetailReady = false;
-    let lastCityTier: "capitals" | "prefectures" | "all" | null = null;
     let semanticZoomState: GlobeSemanticZoomState = resolveGlobeSemanticZoom({ zoom: interactiveZoom, qualityProfile: currentQuality });
     // Null until the first publish, so a Dive owner that mounts with the camera
     // already inside a band still learns where it stands.
@@ -3450,6 +3463,7 @@ export function ParticleEarthScene({
     const rejectedPointerIds = new Set<number>();
     const cityLabelPool: Array<{
       element: SVGTextElement;
+      position: SVGTransform;
       city: CityPoint | null;
     }> = [];
     const ensureCityLabel = (index: number) => {
@@ -3460,9 +3474,11 @@ export function ParticleEarthScene({
           "http://www.w3.org/2000/svg",
           "text",
         ),
+        position: cityVectorLayer.createSVGTransform(),
         city: null as CityPoint | null,
       };
       entry.element.classList.add("particle-earth-city");
+      entry.element.transform.baseVal.appendItem(entry.position);
       // City text is a painted child of the renderer-owned SVG overlay. Its
       // pointer lifecycle is delegated from the layer to the SAME handlers as
       // the canvas below, so Route Point / globe-pick / Home arbitration and
@@ -3472,7 +3488,13 @@ export function ParticleEarthScene({
       return entry;
     };
     const applyCities = (cities: CityPoint[]) => {
-      cityTierData = { cities };
+      // Keep identity and source order, including exact score ties. Once
+      // detail data has loaded a returning wide shot needs only its capitals.
+      cityTierData = {
+        cities,
+        capitals: cities.filter(city => city.rank <= 1),
+        prefectures: cities.filter(city => city.rank <= 2),
+      };
       routeProjectionRevision += 1;
       wakeRenderLoop();
     };
@@ -3564,6 +3586,9 @@ export function ParticleEarthScene({
       }
       return prefix + "…";
     };
+    // For a given legibility setting, widths depend on the two label roles.
+    // Read each combination once, never between every two SVG label writes.
+    const strokeWidths = new Map<string, { marker: number; leader: number }>();
     const updateRouteVectorLayer = () => {
       if (routeVectorOpacity <= 0.01) {
         // The layer is not drawn, so no Place Label layout runs this frame and
@@ -3571,7 +3596,6 @@ export function ParticleEarthScene({
         publishPlaceLabelLayout("inactive");
         return;
       }
-      sampleJourneyConnectorCard(false);
       const cardRect = journeyConnectorCardRect;
       const projectionState = [
         globe.position.x,
@@ -3633,15 +3657,18 @@ export function ParticleEarthScene({
       };
       let routeEndpointMaxErrorPx = 0;
 
+      let recordedTrackPixelsPerRadian: number | undefined;
       routeVectorEntries.forEach((entry) => {
         const path = buildProjectedRoutePath(
           entry.samples,
           projectRoutePoint,
           arcWorld,
         );
-        entry.glowPath.setAttribute("d", path.d);
-        entry.corePath.setAttribute("d", path.d);
-        entry.leaderPath.setAttribute("d", path.d);
+        if (entry.corePath.getAttribute("d") !== path.d) {
+          entry.glowPath.setAttribute("d", path.d);
+          entry.corePath.setAttribute("d", path.d);
+          entry.leaderPath.setAttribute("d", path.d);
+        }
         // #21 review: each leg projects independently so rewind reveal works
         // per leg (the whole-route paths above stay for the static look).
         // #193: a leg's projected ends are kept so the rendered line can be
@@ -3655,18 +3682,17 @@ export function ParticleEarthScene({
             projectRoutePoint,
             arcWorld,
           );
-          leg.path.setAttribute("d", legPath.d);
-          leg.reveal?.path.setAttribute("d", legPath.d);
+          if (leg.path.getAttribute("d") !== legPath.d) {
+            leg.path.setAttribute("d", legPath.d);
+            leg.reveal?.path.setAttribute("d", legPath.d);
+          }
           if (legPath.start) {
             projectedLegEnds.push([leg.toPointIndex - 1, legPath.start]);
           }
           if (legPath.end) projectedLegEnds.push([leg.toPointIndex, legPath.end]);
         }
-        const recordedTrackPixelsPerRadian = Math.max(
-          1,
-          readInteractionGeometry().projectedRadiusPx,
-        );
         for (const track of entry.recordedTracks) {
+          recordedTrackPixelsPerRadian ??= Math.max(1, readInteractionGeometry().projectedRadiusPx);
           const level = selectRecordedTrackOverviewLevel(
             track.levels,
             recordedTrackPixelsPerRadian,
@@ -3724,7 +3750,6 @@ export function ParticleEarthScene({
           // measure the rendered route line against the rendered Route Point.
           element.dataset.anchorX = routeProjectedPoint.x.toFixed(2);
           element.dataset.anchorY = routeProjectedPoint.y.toFixed(2);
-          element.dataset.routePointIndex = String(routePointIndex);
           if (label) {
             // #374: the label reads the SAME projected anchor as its marker.
             // The screen-space typography offset is applied below, after the
@@ -3758,11 +3783,8 @@ export function ParticleEarthScene({
           );
         }
 
-        // #374: every prepared label starts hidden, so a point that lost its
-        // turn this frame cannot keep a stale placement on screen.
-        for (const { label } of labelCandidates.values()) {
-          label.element.style.display = "none";
-        }
+        // Keep winners mounted. Hide only the labels that actually lose
+        // arbitration, rather than hiding and re-showing every glyph per frame.
         arbitrateRouteLabels(arbitrationCandidates, {
           compactMobileLayout: currentCompactMobileLayout,
         })
@@ -3850,8 +3872,16 @@ export function ParticleEarthScene({
             // rendered marker radius/stroke and the leader's round stroke cap,
             // rather than measuring from the marker centre.
             const markerRadius = Number.parseFloat(marker.getAttribute("r") ?? "");
-            const markerStrokeWidth = Number.parseFloat(getComputedStyle(marker).strokeWidth);
-            const leaderStrokeWidth = Number.parseFloat(getComputedStyle(label.leader).strokeWidth);
+            const strokeKey = marker.dataset.semanticRole + "/" + marker.dataset.attentionRole;
+            let strokes = strokeWidths.get(strokeKey);
+            if (!strokes) {
+              strokes = {
+                marker: Number.parseFloat(getComputedStyle(marker).strokeWidth),
+                leader: Number.parseFloat(getComputedStyle(label.leader).strokeWidth),
+              };
+              strokeWidths.set(strokeKey, strokes);
+            }
+            const { marker: markerStrokeWidth, leader: leaderStrokeWidth } = strokes;
             const beadEdge =
               (Number.isFinite(markerRadius) ? markerRadius : 0)
               + (Number.isFinite(markerStrokeWidth) ? markerStrokeWidth / 2 : 0);
@@ -3882,41 +3912,29 @@ export function ParticleEarthScene({
             label.hitTarget.setAttribute("y", placement.hitBox.top.toFixed(1));
             label.hitTarget.setAttribute("width", (placement.hitBox.right - placement.hitBox.left).toFixed(1));
             label.hitTarget.setAttribute("height", (placement.hitBox.bottom - placement.hitBox.top).toFixed(1));
-            label.hitTarget.setAttribute("rx", "8");
-            label.element.style.removeProperty("display");
+            if (label.element.style.display) label.element.style.removeProperty("display");
+            labelCandidates.delete(label.pointIndex);
             labelBoxes.push(placement.box);
             placedRouteLabels.push({ identity: label.identity, anchor: { x, y } });
             visibleLabelCount += 1;
           });
 
+        for (const { label } of labelCandidates.values()) {
+          if (!label.element.style.display) label.element.style.display = "none";
+        }
+
         // Keep the per-route fade gradient pointing from the projected
         // origin toward the projected destination so ribbon/neon strokes
         // fade along the actual travel direction as the globe rotates.
         const origin = entry.points[0];
-        const destination = entry.points[entry.points.length - 1];
-        if (
-          origin
-          && destination
-          && projectRoutePoint(
-            origin.position.x,
-            origin.position.y,
-            origin.position.z,
-            routeProjectedPoint,
-          )
-        ) {
-          const originX = routeProjectedPoint.x;
-          const originY = routeProjectedPoint.y;
-          if (projectRoutePoint(
-            destination.position.x,
-            destination.position.y,
-            destination.position.z,
-            routeProjectedPoint,
-          )) {
-            entry.fadeGradient.setAttribute("x1", originX.toFixed(1));
-            entry.fadeGradient.setAttribute("y1", originY.toFixed(1));
-            entry.fadeGradient.setAttribute("x2", routeProjectedPoint.x.toFixed(1));
-            entry.fadeGradient.setAttribute("y2", routeProjectedPoint.y.toFixed(1));
-          }
+        const destination = entry.points.at(-1);
+        const start = origin && projectedMarkers.get(origin.routePointIndex);
+        const end = destination && projectedMarkers.get(destination.routePointIndex);
+        if (start && end) {
+          entry.fadeGradient.setAttribute("x1", start.x.toFixed(1));
+          entry.fadeGradient.setAttribute("y1", start.y.toFixed(1));
+          entry.fadeGradient.setAttribute("x2", end.x.toFixed(1));
+          entry.fadeGradient.setAttribute("y2", end.y.toFixed(1));
         }
       });
       // #193 QA instrumentation: the endpoint read-back guard.
@@ -3940,7 +3958,7 @@ export function ParticleEarthScene({
         // add prefecture cities when zoomed in, then every county/town city.
         const scale = globe.scale.x;
         const tier = semanticZoomState.cityTier;
-        // Snapshot persistence before a tier reset hides the current pool, so
+        // Snapshot persistence before assigning new labels to the pool, so
         // crossing capitals -> prefectures -> all does not throw away label
         // hysteresis exactly at the zoom boundary.
         const persistentCities = new Set(
@@ -3960,12 +3978,6 @@ export function ParticleEarthScene({
             })
             .map((entry) => entry.city!),
         );
-        if (tier !== lastCityTier) {
-          lastCityTier = tier;
-          for (const entry of cityLabelPool) {
-            entry.element.style.display = "none";
-          }
-        }
         // Keep the angular coverage stable as zoom increases. Magnification
         // creates more screen-space room, while the tier only adds lower-rank
         // places; the candidate set therefore grows monotonically instead of
@@ -3982,7 +3994,7 @@ export function ParticleEarthScene({
         // matrix the projection uses - previously the cheap scan and the real
         // projection composed the camera transform two different ways.
         const cities = selectCityCandidates(
-          cityTierData.cities,
+          maxRank === 1 ? cityTierData.capitals : maxRank === 2 ? cityTierData.prefectures : cityTierData.cities,
           [routeCameraPosition.x, routeCameraPosition.y, routeCameraPosition.z],
           facingThreshold,
           legibility ? cityLimit * 3 : cityLimit,
@@ -3996,22 +4008,17 @@ export function ParticleEarthScene({
         // (Chinese cities show their localized name, others fall back).
         const cityLabelLocale = "zh-CN";
         const cityBoxes: ProjectedRouteLabelBox[] = [];
-        let visibleCityCount = 0;
+        const placements = new Map<CityPoint, { x: number; y: number; displayName: string }>();
         let redundantCityLabelCount = 0;
-        let cityIndex = 0;
-        for (; cityIndex < cities.length && visibleCityCount < cityLimit; cityIndex += 1) {
-          const city = cities[cityIndex];
+        for (const city of cities) {
+          if (placements.size >= cityLimit) break;
           const displayName = resolveCityDisplayName(city, cityLabelLocale);
-          const entry = ensureCityLabel(cityIndex);
-          if (!entry) break;
           if (!projectCityPoint(city, routeProjectedPoint) || !isProjectedPointInsideViewport(
             routeProjectedPoint.x,
             routeProjectedPoint.y,
             targetSize.x,
             targetSize.y,
           )) {
-            entry.element.style.display = "none";
-            entry.city = null;
             continue;
           }
           const textX = routeProjectedPoint.x + 6;
@@ -4039,32 +4046,44 @@ export function ParticleEarthScene({
             || cityBoxes.some((candidate) => routeLabelBoxesOverlap(candidate, box, 4))
             || labelBoxes.some((candidate) => routeLabelBoxesOverlap(candidate, box, 4))
           ) {
-            entry.element.style.display = "none";
-            entry.city = null;
             continue;
           }
           cityBoxes.push(box);
-          entry.element.style.removeProperty("display");
-          entry.element.setAttribute("x", textX.toFixed(1));
-          entry.element.setAttribute("y", textY.toFixed(1));
-          // #196: x/y above are the typography position, i.e. the anchor plus
-          // the screen-space readability offset. The anchor itself is what
-          // claims a latitude/longitude, so it is published separately -
-          // exactly as a Route Point marker does - and QA measures that rather
-          // than glyph bounds.
-          entry.element.dataset.anchorX = routeProjectedPoint.x.toFixed(2);
-          entry.element.dataset.anchorY = routeProjectedPoint.y.toFixed(2);
-          entry.element.dataset.cityLat = city.latitude.toFixed(4);
-          entry.element.dataset.cityLon = city.longitude.toFixed(4);
-          entry.element.textContent = displayName;
-          entry.city = city;
-          visibleCityCount += 1;
+          placements.set(city, { x: routeProjectedPoint.x, y: routeProjectedPoint.y, displayName });
         }
-        for (let index = cityIndex; index < cityLabelPool.length; index += 1) {
-          cityLabelPool[index].element.style.display = "none";
-          cityLabelPool[index].city = null;
+
+        // Ranking changes every frame in flight. Reuse the text node for the
+        // same city even when its rank changes, and recycle only vacated slots.
+        // The pool stays bounded by the existing visible label budget.
+        const retained = new Map<CityPoint, typeof cityLabelPool[number]>();
+        const free = [];
+        for (const entry of cityLabelPool) {
+          if (entry.city && placements.has(entry.city)) retained.set(entry.city, entry);
+          else free.push(entry);
         }
-        host.dataset.journeyCityLabelCount = String(visibleCityCount);
+        for (const [city, { x, y, displayName }] of placements) {
+          const entry = retained.get(city) ?? free.pop() ?? ensureCityLabel(cityLabelPool.length);
+          if (!entry) break;
+          if (entry.city !== city) {
+            entry.element.dataset.cityLat = city.latitude.toFixed(4);
+            entry.element.dataset.cityLon = city.longitude.toFixed(4);
+            entry.element.textContent = displayName;
+            entry.city = city;
+            entry.element.style.removeProperty("display");
+          }
+          // #196: typography offset and actual projected anchor remain separate.
+          // Move the existing glyph run. Updating SVG text x/y would ask
+          // the browser to typeset each label again during camera travel.
+          entry.position.setTranslate(x + 6, y - 5);
+          entry.element.dataset.anchorX = x.toFixed(2);
+          entry.element.dataset.anchorY = y.toFixed(2);
+        }
+        for (const entry of free) {
+          if (!entry.city) continue;
+          entry.element.style.display = "none";
+          entry.city = null;
+        }
+        host.dataset.journeyCityLabelCount = String(placements.size);
         // #374 QA read-back: how many Place Labels this frame dropped as a
         // repetition of a drawn Route Point label. It reads 0 whenever no route
         // label names a nearby city, so a regression that starts deduplicating
@@ -5455,6 +5474,7 @@ export function ParticleEarthScene({
       updateRouteLabelSafeArea();
       // A layout change moves the card as well as the scene, so the connector
       // is re-measured and redrawn on the same frame.
+      strokeWidths.clear();
       sampleJourneyConnectorCard(true);
       routeProjectionRevision += 1;
       camera.aspect = targetSize.x / targetSize.y;
@@ -5658,6 +5678,15 @@ export function ParticleEarthScene({
     const render = (now: number) => {
       animationFrame = 0;
       if (disposed) return;
+      // Read the viewport before mutating route text and paths. Both Home
+      // and the focus signal share this canvas origin for the entire frame.
+      if (routeVectorOpacity > 0.01) sampleJourneyConnectorCard(false);
+      if (now - anchorFrameRectSampledAt > 100
+        && (latestOnHomeBasePresenceFrame.current || latestCenterFocusPoint.current)) {
+        anchorFrameRectSampledAt = now;
+        const rect = renderer.domElement.getBoundingClientRect();
+        anchorFrameRect.set(rect.left, rect.top);
+      }
       sceneFrameRevision += 1;
       const elapsedDelta = Math.min(0.25, Math.max(0, (now - lastTime) / 1000));
       const delta = Math.min(0.05, elapsedDelta);
@@ -6241,11 +6270,6 @@ export function ParticleEarthScene({
         // hidden behind the stale horizon indefinitely once the loop settles.
         globe.updateWorldMatrix(true, false);
         updateGeoProjectionFrame(geoFrame, camera, globe.matrixWorld, targetSize.x, targetSize.y);
-        if (now - anchorFrameRectSampledAt > 100) {
-          anchorFrameRectSampledAt = now;
-          const rect = renderer.domElement.getBoundingClientRect();
-          anchorFrameRect.set(rect.left, rect.top);
-        }
         const nextHomeBasePresenceFrame = latestHomeBasePresence.current.map((descriptor) => {
           const visible = projectLocalPoint(
             geoFrame,
@@ -6341,11 +6365,6 @@ export function ParticleEarthScene({
         // The canvas is offset inside the viewport, so the projection's own
         // coordinates are canvas-relative. Publishing viewport pixels is what
         // lets a second renderer in a different box compare against them.
-        if (now - anchorFrameRectSampledAt > 100) {
-          anchorFrameRectSampledAt = now;
-          const rect = renderer.domElement.getBoundingClientRect();
-          anchorFrameRect.set(rect.left, rect.top);
-        }
         const anchorViewportX = anchorFrameRect.x + focusSignalScreenPoint.x;
         const anchorViewportY = anchorFrameRect.y + focusSignalScreenPoint.y;
         host.dataset.focusAnchorViewportX = anchorViewportX.toFixed(2);
@@ -6487,6 +6506,14 @@ export function ParticleEarthScene({
     const onVisibilityChange = () => {
       updateRenderLoopVisibility();
     };
+    // The iOS scene also changes leader width when system contrast changes.
+    const contrastQuery = window.matchMedia("(prefers-contrast: more)");
+    const invalidateStrokes = () => {
+      strokeWidths.clear();
+      routeProjectionRevision += 1;
+      wakeRenderLoop();
+    };
+    contrastQuery.addEventListener("change", invalidateStrokes);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     void rebuildLandVisualData(currentQuality);
@@ -6510,6 +6537,7 @@ export function ParticleEarthScene({
       refinementBuildGuard.dispose();
       cancelAnimationFrame(animationFrame);
       animationFrame = 0;
+      contrastQuery.removeEventListener("change", invalidateStrokes);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       resizeObserver.disconnect();
       window.removeEventListener("resize", resize);
@@ -6709,6 +6737,7 @@ export function ParticleEarthScene({
       setLabelLegibility(settings: EarthLabelLegibility | undefined) {
         if (settings === currentLabelLegibility) return;
         currentLabelLegibility = settings;
+        strokeWidths.clear();
         host.toggleAttribute("data-legible-labels", Boolean(settings));
         host.toggleAttribute("data-label-contrast", Boolean(settings?.increasedContrast));
         if (settings) {

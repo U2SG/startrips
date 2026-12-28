@@ -133,6 +133,7 @@ import {
   cachedSoundtrackRead,
   prefetchSoundtrackRead,
 } from "./soundtrackReadCache";
+import { JourneyTrace } from "./JourneyTrace";
 import { JourneyTimeline } from "./JourneyTimeline";
 import { GlobeTimeScrubber, formatCursorDate } from "./GlobeTimeScrubber";
 import { useGlobeTimeCursor } from "./useGlobeTimeCursor";
@@ -841,6 +842,7 @@ function JourneyCardMedia({
           src={read.url}
           data-atlas-cover-id={asset.id}
           aria-label={asset.fileName}
+          onLoadedData={(event) => event.currentTarget.classList.add("is-loaded")}
           autoPlay={!reduceMotion}
           loop={!reduceMotion}
           muted
@@ -854,6 +856,7 @@ function JourneyCardMedia({
           src={read.url}
           data-atlas-cover-id={asset.id}
           alt={asset.fileName}
+          onLoad={(event) => event.currentTarget.classList.add("is-loaded")}
           loading="eager"
           onError={() => setRead({ status: "error" })}
         />
@@ -1500,6 +1503,8 @@ export function LivingAtlasApp({
   const [unknownCreateObservationOwnership, setUnknownCreateObservationOwnership] = useState<UnknownCreateObservationOwnership | null>(null);
   const [editingJourneyId, setEditingJourneyId] = useState<string | null>(null);
   const [arrivalJourneyId, setArrivalJourneyId] = useState<string | null>(null);
+  const [switchDirection, setSwitchDirection] = useState<"earlier" | "later">("later");
+  const pendingArrivalSelection = useRef<string | null>(null);
   const [arrivalIsSwitch, setArrivalIsSwitch] = useState(false);
   // One-shot globe bloom for the first Journey of an empty Atlas. It lives no
   // longer than the arrival it belongs to; the revision lets the scene play it
@@ -1690,7 +1695,7 @@ export function LivingAtlasApp({
   // #21: the rewind cursor over the whole journey timeline. Only active while
   // the user is in globe focus mode; entering playback pauses rewind.
   const timeCursor = useGlobeTimeCursor(journeys);
-  const routePointContextTemporalReveal = isMobileV2 || globeFocusMode
+  const routePointContextTemporalReveal = useMemo(() => isMobileV2 || globeFocusMode
     ? {
         journeys: timeCursor.reveal.journeyProgress,
         points: timeCursor.reveal.pointProgress,
@@ -1699,7 +1704,7 @@ export function LivingAtlasApp({
             + timeCursor.cursor * Math.max(0, timeCursor.timeDomain.maxTime - timeCursor.timeDomain.minTime)
           : undefined,
       }
-    : undefined;
+    : undefined, [isMobileV2, globeFocusMode, timeCursor.reveal, timeCursor.timeDomain, timeCursor.cursor]);
   const unknownCreateSemanticOwnership = resolveUnknownCreateObservationOwnership({
     journeys,
     timelineSelection: timeCursor.selection,
@@ -2585,8 +2590,11 @@ export function LivingAtlasApp({
   }, [arrivalJourneyId, reduceMotion]);
 
   useEffect(() => {
-    if (!arrivalJourneyId) return;
+    // Explicit switches already selected the journey synchronously. Only
+    // newly arrived data needs to wait for the updated timeline.
+    if (!arrivalJourneyId || pendingArrivalSelection.current !== arrivalJourneyId) return;
     if (!journeys.some((journey) => journey.id === arrivalJourneyId)) return;
+    pendingArrivalSelection.current = null;
     timeCursor.selectJourney(arrivalJourneyId);
   }, [arrivalJourneyId, journeys, timeCursor.selectJourney]);
 
@@ -2608,26 +2616,23 @@ export function LivingAtlasApp({
     void readRecordedTrackGeometry(requestedJourneyId, { signal: controller.signal })
       .then((operations) => {
         if (controller.signal.aborted) return;
-        setRecordedTrackSnapshot({
-          journeyId: requestedJourneyId,
-          revision: requestedRevision,
-          segments: operations.flatMap((operation) => (
-            operation.segments
-              .filter((segment) => segment.points.length >= 2)
-              .map((segment) => ({
-                id: `${operation.operationKey}:${segment.id}`,
-                points: segment.points,
-              }))
-          )),
-        });
+        const segments = operations.flatMap((operation) => (
+          operation.segments
+            .filter((segment) => segment.points.length >= 2)
+            .map((segment) => ({
+              id: `${operation.operationKey}:${segment.id}`,
+              points: segment.points,
+            }))
+        ));
+        // No recorded geometry means the same saved routes. Keep their
+        // vector layer and labels alive across ordinary Journey switches.
+        setRecordedTrackSnapshot(segments.length ? {
+          journeyId: requestedJourneyId, revision: requestedRevision, segments,
+        } : null);
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setRecordedTrackSnapshot({
-            journeyId: requestedJourneyId,
-            revision: requestedRevision,
-            segments: [],
-          });
+          setRecordedTrackSnapshot(null);
         }
       });
     return () => controller.abort();
@@ -2721,6 +2726,10 @@ export function LivingAtlasApp({
     unknownCreateSemanticOwnership.fallbackJourneyId,
   );
   const mobileJourney = focusPresentation.journey;
+  const showMobileTrace = useMemo(() => isMobileV2 && mobileJourney && mobileJourney.routePoints.length > 1
+    && mobileJourney.routePoints.every((_, index) =>
+      routePointContextTemporallyVisible(mobileJourney.id, index, routePointContextTemporalReveal)
+    ), [isMobileV2, mobileJourney, routePointContextTemporalReveal]);
   const narrativeSemanticSelection = unknownCreateSemanticOwnership.selection;
   const narrativeJourneyProgress = narrativeSemanticSelection
     ? timeCursor.reveal.journeyProgress.get(narrativeSemanticSelection.journeyId)
@@ -2992,6 +3001,7 @@ export function LivingAtlasApp({
     if (callbackScope === "initial-save" && !reduceMotion) setBrandMoment("arrived");
     if (arrivalHandoff) {
       setArrivalIsSwitch(false);
+      pendingArrivalSelection.current = arrivalHandoff;
       setArrivalJourneyId(arrivalHandoff);
       if (firstArrival && !reduceMotion) {
         firstArrivalBloomRevision.current += 1;
@@ -3106,6 +3116,7 @@ export function LivingAtlasApp({
       setJourneys((current) => mergeJourney(current, restored));
       if (!reduceMotion) setBrandMoment("arrived");
       setArrivalIsSwitch(false);
+      pendingArrivalSelection.current = restored.id;
       setArrivalJourneyId(restored.id);
       setUndoJourney(null);
       showNotice("旅程已恢复到图谱。");
@@ -3123,6 +3134,11 @@ export function LivingAtlasApp({
     const switching = activeJourneyId !== null;
     morphJourneyCard(source ?? null, switching, () => {
       timeCursor.selectJourney(journeyId);
+      if (switching) {
+        setSwitchDirection(journeyRail.findIndex(({ id }) => id === journeyId)
+          > journeyRail.findIndex(({ id }) => id === activeJourneyId) ? "earlier" : "later");
+      }
+      pendingArrivalSelection.current = null;
       setArrivalIsSwitch(switching);
       setArrivalJourneyId(journeyId);
       if (view === "timeline") setView("planet");
@@ -4152,6 +4168,7 @@ export function LivingAtlasApp({
           aria-hidden={desktopRightSurface !== "journey" || undefined}
           inert={desktopRightSurface !== "journey" || globeFocusMode || globePickActive || playbackActive || undefined}
           data-right-surface={desktopRightSurface ?? undefined}
+          data-switch={arrivalJourneyId === activeJourney.id && arrivalIsSwitch ? switchDirection : undefined}
           style={{
             "--journey-color": activeJourney.lightColor,
             "--journey-gradient": getLightEffectGradient(activeJourney.lightEffect, activeJourney.lightColor),
@@ -4181,6 +4198,9 @@ export function LivingAtlasApp({
                 reduceMotion={reduceMotion}
                 readMedia={readMedia}
               />
+              {!journeyCover(activeJourney) && activeJourney.routePoints.length > 1 && !globeFocusMode ? (
+                <JourneyTrace key={`trace-${activeJourney.id}`} journey={activeJourney} className="living-atlas__route-portrait" />
+              ) : null}
               <div id="atlas-journey-summary" className="living-atlas__active-meta">
                 <span>{activeJourney.routePoints.length} 个路线点</span>
                 <span>{activeJourney.routePoints.filter(point => point.isStop).length} 次停靠</span>
@@ -4306,7 +4326,11 @@ export function LivingAtlasApp({
             data-playback-journey={mobileJourney.id}
             {...chipSwipe.handlers}
           >
-            <AtlasNeedle className="mobile-v2__journey-light" />
+            {showMobileTrace ? (
+              <JourneyTrace key={mobileJourney.id} journey={mobileJourney} className="mobile-v2__route-trace" />
+            ) : (
+              <AtlasNeedle className="mobile-v2__journey-light" />
+            )}
             <span ref={chipSwipe.copyRef} className="mobile-v2__journey-copy">
               <small>{mobileJourney.startedOn}{mobileJourney.endedOn ? ` — ${mobileJourney.endedOn}` : ""}</small>
               <strong key={mobileJourney.id}>{mobileJourney.title}</strong>

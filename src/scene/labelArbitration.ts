@@ -167,13 +167,13 @@ export function isPlaceLabelRedundant(
     vicinityPx?: number;
   },
 ): boolean {
-  const identities = names
-    .map((name) => (name ? normalizeLabelIdentity(name) : ""))
-    .filter((identity) => identity.length > 0);
-  if (identities.length === 0) return false;
+  // Most cities are nowhere near a placed label. Avoid normalizing all
+  // their localized names every frame while the globe is moving.
   return placedRouteLabels.some((placed) => (
     placed.identity.length > 0
-    && identities.includes(placed.identity)
+    && Math.abs(anchor.x - placed.anchor.x) <= vicinityPx
+    && Math.abs(anchor.y - placed.anchor.y) <= vicinityPx
     && Math.hypot(anchor.x - placed.anchor.x, anchor.y - placed.anchor.y) <= vicinityPx
+    && names.some((name) => name && normalizeLabelIdentity(name) === placed.identity)
   ));
 }

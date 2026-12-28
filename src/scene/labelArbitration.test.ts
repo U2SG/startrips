@@ -201,6 +201,15 @@ describe("place label arbitration (#374)", () => {
     })).toBe(false);
   });
 
+  it("includes the exact radius but rejects the corners of its bounding square", () => {
+    const duplicate = (x: number, y: number) => isPlaceLabelRedundant({
+      names: ["Los Angeles"], anchor: { x, y }, vicinityPx: 44,
+      placedRouteLabels: [{ identity: normalizeLabelIdentity("Los Angeles"), anchor: { x: 0, y: 0 } }],
+    });
+    expect(duplicate(44, 0)).toBe(true);
+    expect(duplicate(32, 32)).toBe(false);
+  });
+
   it("never deduplicates by name alone or by vicinity alone", () => {
     const placedRouteLabels = [
       { identity: normalizeLabelIdentity("Los Angeles"), anchor: { x: 500, y: 300 } },
