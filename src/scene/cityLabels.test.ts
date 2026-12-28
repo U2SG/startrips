@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cityCandidateScore,
   cityLabelFacingThreshold,
   parseCityList,
   resolveCityDisplayName,
@@ -108,6 +109,25 @@ describe("selectCityCandidates", () => {
     });
     const result = selectCityCandidates(sameSpot, [1, 0, 0], 0.5, 10);
     expect(result.map((city) => city.name)).toEqual(["Big", "Small"]);
+  });
+
+  it("keeps the population term exact for loaded and edited cities", () => {
+    for (const population of [cities[0].population, 91_023, 51_234_567]) {
+      const city = { ...cities[0], population };
+      const expected = ((0.85 - 0.3) / (1 - 0.3)) * 320 + 40 + Math.min(180, Math.log10(population) * 24);
+      expect(cityCandidateScore(city, 0.85, 0.3)).toBe(expected);
+    }
+  });
+
+  it("keeps exact ties in source order and still checks name tie-breakers and persistent cities", () => {
+    const sameSpot = parseCityList({ cities: ["Bravo", "Bravo", "Charlie", "Alpha", "Zulu"].map(n =>
+      ({ n, la: 0, lo: 0, p: 1000, r: 1 }),
+    ) });
+    const visible = selectCityCandidates(sameSpot, [1, 0, 0], 0.3, 1, 3, new Set([sameSpot[4]]),
+      city => city.name !== "Alpha" && city.name !== "Zulu");
+    expect(visible[0]).toBe(sameSpot[0]);
+    expect(selectCityCandidates(sameSpot, [1, 0, 0], 0.3, 1)[0]).toBe(sameSpot[3]);
+    expect(selectCityCandidates(sameSpot, [1, 0, 0], 0.3, 1, 3, new Set([sameSpot[4]]))[0]).toBe(sameSpot[4]);
   });
 
   it("filters by containment rank", () => {
@@ -259,6 +279,19 @@ describe("stable zoom-aware city candidate policy (#79)", () => {
     const result = selectCityCandidates(many, [1, 0, 0], 0.3, 72, 3);
     expect(result).toHaveLength(72);
     expect(new Set(result).size).toBe(72);
+  });
+
+  it("skips viewport projection only after enough eligible cities outrank the rest", () => {
+    const ordered = parseCityList({ cities: Array.from({ length: 5000 }, (_, i) => ({
+      n: `City ${i}`, la: 0, lo: 0, p: 100000 - i, r: 1,
+    })) });
+    let checks = 0;
+    const result = selectCityCandidates(ordered, [1, 0, 0], 0.3, 72, 3, new Set(), city => {
+      checks++;
+      return city.population <= 99980;
+    });
+    expect(result).toEqual(ordered.slice(20, 92));
+    expect(checks).toBe(92);
   });
 
   it("uses persistence as hysteresis for otherwise equivalent nearby labels", () => {

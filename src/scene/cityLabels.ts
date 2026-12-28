@@ -1,5 +1,11 @@
 import { latLonToVector3 } from "./geo";
 
+const RANK_BONUS = [60, 40, 20, 0];
+
+function populationBonus(population: number) {
+  return Math.min(180, Math.log10(Math.max(1, population)) * 24);
+}
+
 export type CityPoint = {
   name: string;
   /** Localized display name from the data pipeline (e.g. Chinese for Chinese
@@ -8,6 +14,10 @@ export type CityPoint = {
   latitude: number;
   longitude: number;
   population: number;
+  /** GeoNames precomputes only the logarithmic term. Keep the source value
+   * so callers supplying or updating their own CityPoint retain the same score. */
+  readonly scoredPopulation?: number;
+  readonly populationBonus?: number;
   /** Administrative containment rank: 0 national capital, 1 first-level
    *  capital (province), 2 second-level capital (prefecture), 3 others. */
   rank: number;
@@ -62,6 +72,8 @@ export function parseCityList(payload: { cities?: unknown }): CityPoint[] {
       latitude,
       longitude,
       population,
+      scoredPopulation: population,
+      populationBonus: populationBonus(population),
       rank: Number.isFinite(rank) ? Math.max(0, Math.min(3, rank)) : 3,
       direction: [vector.x, vector.y, vector.z],
     });
@@ -130,9 +142,13 @@ export function cityCandidateScore(
   // cities could even reach screen-space collision placement. Rank remains a
   // useful preference among similarly positioned cities, but never outweighs
   // a materially better-facing lower-rank place.
-  const rankBonus = [60, 40, 20, 0][Math.max(0, Math.min(3, city.rank))] ?? 0;
-  const populationBonus = Math.min(180, Math.log10(Math.max(1, city.population)) * 24);
-  return normalizedFacing * 320 + rankBonus + populationBonus;
+  const rankBonus = RANK_BONUS[Math.max(0, Math.min(3, city.rank))] ?? 0;
+  const bonus = city.scoredPopulation === city.population && city.populationBonus !== undefined
+    ? city.populationBonus
+    : populationBonus(city.population);
+  // Preserve the addition order: regrouping the two static terms can round
+  // differently at the heap boundary.
+  return normalizedFacing * 320 + rankBonus + bonus;
 }
 
 function compareCityCandidatePriority(
@@ -191,7 +207,6 @@ function retainTopCityCandidate(
     return;
   }
 
-  if (!rawCityCandidateOutranks(city, facing, score, heap[0])) return;
   heap[0] = { city, facing, score };
   let index = 0;
   while (true) {
@@ -234,12 +249,14 @@ export function selectCityCandidates(
       + city.direction[1] * directionY
       + city.direction[2] * directionZ;
     if (facing < facingThreshold) continue;
-    // The fixed budget is a rendered-label budget, not merely a hemispheric
-    // budget. Reject candidates outside the current viewport before they can
-    // occupy one of the bounded heap slots.
-    if (!isRenderable(city)) continue;
     const score = cityCandidateScore(city, facing, facingThreshold);
-    if (persistentCities.has(city)) {
+    const retained = persistentCities.size > 0 && persistentCities.has(city);
+    // The heap contains only viewport-eligible cities. Once full its floor
+    // can only rise, so skip the clip test for guaranteed losers. Persistent
+    // cities have a separate reservation and always need the viewport test.
+    if (!retained && top.length >= limit && !rawCityCandidateOutranks(city, facing, score, top[0])) continue;
+    if (!isRenderable(city)) continue;
+    if (retained) {
       persistent.push({ city, facing, score });
       continue;
     }

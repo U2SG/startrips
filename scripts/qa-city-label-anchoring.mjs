@@ -122,7 +122,13 @@ function measure(page) {
       const x = Number(element.dataset.anchorX);
       const y = Number(element.dataset.anchorY);
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      // Measure the drawn baseline and bounds in the overlay's coordinates,
+      // independently of the geographical data published by the renderer.
+      const matrix = element.getCTM();
+      const origin = element.getStartPositionOfChar(0).matrixTransform(matrix);
       const box = element.getBBox();
+      const first = new DOMPoint(box.x, box.y).matrixTransform(matrix);
+      const last = new DOMPoint(box.x + box.width, box.y + box.height).matrixTransform(matrix);
       labels.push({
         name: element.textContent ?? "",
         lat: Number(element.dataset.cityLat),
@@ -130,8 +136,8 @@ function measure(page) {
         anchor: { x, y },
         // The typography offset is applied after projection, so the drawn text
         // is allowed to sit away from the anchor - by a constant.
-        text: { x: Number(element.getAttribute("x")), y: Number(element.getAttribute("y")) },
-        box: { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height },
+        text: { x: origin.x, y: origin.y },
+        box: { left: first.x, top: first.y, right: last.x, bottom: last.y },
       });
     }
     return {
@@ -810,14 +816,17 @@ function measureLabelArbitration(page) {
       });
     const cityLabels = [...document.querySelectorAll(".particle-earth-city")]
       .filter((element) => element.style.display !== "none")
-      .map((element) => ({
-        name: element.textContent ?? "",
-        identity: normalize(element.textContent ?? ""),
-        lat: Number(element.dataset.cityLat),
-        lon: Number(element.dataset.cityLon),
-        anchor: { x: Number(element.dataset.anchorX), y: Number(element.dataset.anchorY) },
-        text: { x: Number(element.getAttribute("x")), y: Number(element.getAttribute("y")) },
-      }));
+      .map((element) => {
+        const { x, y } = element.getStartPositionOfChar(0).matrixTransform(element.getCTM());
+        return {
+          name: element.textContent ?? "",
+          identity: normalize(element.textContent ?? ""),
+          lat: Number(element.dataset.cityLat),
+          lon: Number(element.dataset.cityLon),
+          anchor: { x: Number(element.dataset.anchorX), y: Number(element.dataset.anchorY) },
+          text: { x, y },
+        };
+      });
     return {
       markers,
       routeLabels,
