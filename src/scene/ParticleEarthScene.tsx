@@ -3478,12 +3478,16 @@ export function ParticleEarthScene({
         city: null as CityPoint | null,
       };
       entry.element.classList.add("particle-earth-city");
-      entry.element.transform.baseVal.appendItem(entry.position);
+      // A transform on <text> itself still invalidates glyph layout in Blink.
+      // Move the group and leave the actual hit-tested text in local space.
+      const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      group.transform.baseVal.appendItem(entry.position);
+      group.appendChild(entry.element);
       // City text is a painted child of the renderer-owned SVG overlay. Its
       // pointer lifecycle is delegated from the layer to the SAME handlers as
       // the canvas below, so Route Point / globe-pick / Home arbitration and
       // drag/pinch/wheel ownership cannot diverge at a label boundary.
-      cityVectorLayer.appendChild(entry.element);
+      cityVectorLayer.appendChild(group);
       cityLabelPool.push(entry);
       return entry;
     };
