@@ -276,6 +276,10 @@
     line-height: 1.12;
   }
 
+  .living-atlas .living-atlas__active:not(.has-playback-menu) h2.is-long {
+    font-size: clamp(29px, 2.8vw, 42px);
+  }
+
   .living-atlas__active:not(.has-playback-menu) .living-atlas__active-meta {
     order: 1;
     margin-top: 14px;
@@ -346,8 +350,10 @@
   color: var(--journey-color);
 }
 
+/* A fixed place column avoids WebKit retaining the previous two-character
+   width when a swipe changes a place name into the route-point count. */
 .living-atlas .mobile-v2__journey-copy {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 60px;
   align-items: baseline;
   gap: 4px 8px;
 }
@@ -362,5 +368,6 @@
 }
 
 .living-atlas .mobile-v2__journey-copy > span {
-  max-width: 5em;
+  min-width: 0;
+  text-align: end;
 }

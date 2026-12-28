@@ -4190,7 +4190,11 @@ export function LivingAtlasApp({
                 <AtlasNeedle className="living-atlas__active-marker" />
                 {activeJourney.startedOn}{activeJourney.endedOn ? ` — ${activeJourney.endedOn}` : ""}
               </p>
-              <h2 key={activeJourney.id} title={activeJourney.title}>{activeJourney.title}</h2>
+              <h2
+                key={activeJourney.id}
+                className={activeJourney.title.length > 18 ? "is-long" : undefined}
+                title={activeJourney.title}
+              >{activeJourney.title}</h2>
               <JourneyRouteCaption journey={activeJourney} />
               <JourneyCardMedia
                 key={`media-${activeJourney.id}`}
