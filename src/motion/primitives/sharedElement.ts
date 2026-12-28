@@ -39,18 +39,19 @@ export function morphJourneyCard(
   if (
     !doc.startViewTransition
     || prefersReducedMotion()
-    || (!source && !hasExistingActiveCard)
+    // Switching two already-mounted cards needs no geometry transfer.
+    // A full-document snapshot here would freeze the interactive globe.
+    || hasExistingActiveCard
+    || !source
   ) {
     update();
     return;
   }
-  if (!hasExistingActiveCard && source) {
-    source.style.viewTransitionName = "journey-card";
-  }
+  source.style.viewTransitionName = "journey-card";
   const transition = doc.startViewTransition(() => {
     // The new snapshot must not contain the source card's view name twice.
-    if (source) source.style.viewTransitionName = "";
-    flushSync(update);
+    source.style.viewTransitionName = "";
+    if (activeCardTransition === transition) flushSync(update);
   });
   activeCardTransition = transition;
   // Skipping an obsolete snapshot rejects ready independently of finished.

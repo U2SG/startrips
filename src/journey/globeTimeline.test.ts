@@ -4,15 +4,20 @@ import {
   cursorForJourney,
   getJourneyTemporalProgress,
   getTemporalProgress,
+  nextTimelineStop,
+  pointRevealWindows,
   resolveJourneyTimelineSelection,
   resolveRoutePointTimes,
   timelineCursorStops,
+  timelineScale,
 } from "./globeTimeline";
 import {
   cursorForSliderKey,
   formatCursorDate,
+  timelineMarks,
   timelineTickLabels,
 } from "./GlobeTimeScrubber";
+import { resumeTimeline } from "./useGlobeTimeCursor";
 import type { Journey, RoutePoint } from "./types";
 
 function point(
@@ -51,6 +56,21 @@ function journey(id: string, startedOn: string, routePoints: RoutePoint[]): Jour
     media: [],
   };
 }
+
+it("keeps the next day's point hidden across a fifteen-year Atlas", () => {
+  const { entries } = buildJourneyTimeline([
+    journey("old", "2011-01-01", []),
+    journey("trip", "2026-10-17", [
+      point("a", "2026-10-18T00:00:00Z", 0),
+      point("b", "2026-10-19T00:00:00Z", 1),
+    ]),
+  ]);
+  const [a, b] = entries[1].points;
+  const window = pointRevealWindows(timelineCursorStops(entries)).get(b.at);
+  expect(getTemporalProgress(b.at, a.at, window)).toBe(0);
+  expect(getTemporalProgress(b.at, (a.at + b.at) / 2, window)).toBe(0);
+  expect(getTemporalProgress(b.at, b.at, window)).toBe(1);
+});
 
 describe("resolveRoutePointTimes (#21)", () => {
   it("uses explicit occurredAt and interpolates the rest evenly", () => {
@@ -291,6 +311,76 @@ describe("timelineCursorStops (#21)", () => {
     expect(stops[0]).toBe(0);
     expect(stops.at(-1)).toBe(1);
   });
+
+  it("keeps the final stop inside the budget when the stride divides the stop count", () => {
+    const entries = Array.from({ length: 1024 }, (_, index) => ({
+      journeyId: String(index), started: index / 1023, ended: index / 1023, points: [],
+    }));
+    const stops = timelineCursorStops(entries);
+    expect(stops).toHaveLength(512);
+    expect(stops[0]).toBe(0);
+    expect(stops.at(-1)).toBe(1);
+    expect(timelineCursorStops(entries, 2)).toEqual([0, 1]);
+  });
+});
+
+describe("rewind event scale", () => {
+  const stops = [0, 0.001, 0.002, 0.999, 1];
+  const scale = timelineScale(stops);
+
+  it("expands busy periods and still round-trips calendar dates inside the gap", () => {
+    expect(scale.positionAt(0.001)).toBeGreaterThan(0.1);
+    expect(scale.positionAt(0.999) - scale.positionAt(0.002)).toBeLessThan(0.7);
+    for (const cursor of stops) expect(scale.cursorAt(scale.positionAt(cursor))).toBe(cursor);
+    let previous = -1;
+    for (let index = 0; index <= 1000; index++) {
+      const cursor = index / 1000;
+      const position = scale.positionAt(cursor);
+      expect(position).toBeGreaterThan(previous);
+      expect(scale.cursorAt(position)).toBeCloseTo(cursor, 12);
+      previous = position;
+    }
+    for (const sparse of [[], [0], [0, 1]]) {
+      expect(timelineScale(sparse).cursorAt(0.37)).toBe(0.37);
+    }
+  });
+
+  it("labels actual UTC dates at the displayed thirds", () => {
+    const minTime = Date.parse("2020-01-01");
+    const domain = { minTime, maxTime: minTime + 1_000 * 86_400_000 };
+    const ticks = timelineTickLabels(domain, scale.cursorAt);
+    expect(ticks[1]).toBe(formatCursorDate(scale.cursorAt(1 / 3), domain));
+    expect(ticks[1]).not.toBe(formatCursorDate(1 / 3, domain));
+    expect(formatCursorDate(scale.cursorAt(scale.positions[1]), domain)).toBe("2020-01-02");
+  });
+
+  it("limits the visual density path independently of the number of replay moments", () => {
+    const marks = timelineMarks(Array.from({ length: 4097 }, (_, index) => index / 4096));
+    expect(marks.match(/M/g)).toHaveLength(32);
+    expect(marks).toContain("M0 -7V7");
+    expect(timelineMarks([-1, NaN, 0, 1, 2])).toBe("M0 -3V3M1000 -3V3");
+  });
+});
+
+describe("rewind playback", () => {
+  const stops = [0, 0.3, 0.7, 1];
+
+  it("resumes from the latest drag preview, including zero and the end", () => {
+    const started = resumeTimeline({ cursor: 0.8, scrub: 0.4 });
+    expect(started).toEqual({ cursor: 0.4, scrub: null });
+    expect(nextTimelineStop(stops, started.cursor)).toBe(0.7);
+    expect(resumeTimeline({ cursor: 0.8, scrub: 0 }).cursor).toBe(0);
+    expect(resumeTimeline({ cursor: 0.2, scrub: 1 }).cursor).toBe(0);
+    expect(resumeTimeline({ cursor: 1, scrub: null }).cursor).toBe(0);
+  });
+
+  it("visits the next stop from a paused gap and advances exactly once from a stop", () => {
+    const paused = resumeTimeline({ cursor: 0.2, scrub: null });
+    expect(nextTimelineStop(stops, paused.cursor)).toBe(0.3);
+    expect(nextTimelineStop(stops, 0.3)).toBe(0.7);
+    expect(nextTimelineStop(stops, 1)).toBeUndefined();
+    expect(nextTimelineStop([], 0)).toBeUndefined();
+  });
 });
 
 describe("GlobeTimeScrubber date domain + keyboard (PR #24 P2)", () => {
@@ -316,5 +406,16 @@ describe("GlobeTimeScrubber date domain + keyboard (PR #24 P2)", () => {
     expect(cursorForSliderKey("Home", 0.5)).toBe(0);
     expect(cursorForSliderKey("End", 0.5)).toBe(1);
     expect(cursorForSliderKey("Escape", 0.5)).toBeNull();
+  });
+
+  it("visits adjacent replay moments with Shift and keeps plain arrows on calendar time", () => {
+    const stops = [0, 0.05, 0.051, 0.95, 1];
+    expect(cursorForSliderKey("ArrowRight", 0.05, stops)).toBe(0.051);
+    expect(cursorForSliderKey("ArrowLeft", 0.051, stops)).toBe(0.05);
+    expect(cursorForSliderKey("ArrowUp", 0.5, stops)).toBe(0.95);
+    expect(cursorForSliderKey("ArrowDown", 0.5, stops)).toBe(0.051);
+    expect(cursorForSliderKey("ArrowLeft", 0, stops)).toBe(0);
+    expect(cursorForSliderKey("ArrowRight", 1, stops)).toBe(1);
+    expect(cursorForSliderKey("ArrowRight", 0.05)).toBeCloseTo(0.06);
   });
 });

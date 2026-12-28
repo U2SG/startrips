@@ -1978,11 +1978,14 @@ await runLane("route-point-context", async () => {
   // Rewind's current point can be a pure route vertex even on an open same-day
   // Journey. Seek with the real slider between its 10:00 timestamp and B at
   // 11:00, then require its native marker hit.
+  // The seven events are midnight and 09:00 through 14:00. Hit halfway
+  // between consecutive hourly events on the calendar / event scale.
+  const projectionFraction = (hour) => (hour / 14 + (hour - 8) / 6) / 2;
   const projectionTrack = projectionPage.locator(".globe-time-scrubber__track");
   const projectionTrackBox = await projectionTrack.boundingBox();
   if (!projectionTrackBox) throw new Error("projection Journey has no pointer-reachable time axis");
   await projectionPage.mouse.click(
-    projectionTrackBox.x + projectionTrackBox.width * (9.5 / 14),
+    projectionTrackBox.x + projectionTrackBox.width * projectionFraction(9.5),
     projectionTrackBox.y + projectionTrackBox.height / 2,
   );
   await projectionPage.waitForFunction((ids) => (
@@ -1997,7 +2000,7 @@ await runLane("route-point-context", async () => {
     sameDayA,
   }, sameDayA.focusPoint === "34.0522,-118.2437");
   await projectionPage.mouse.click(
-    projectionTrackBox.x + projectionTrackBox.width * (10.5 / 14),
+    projectionTrackBox.x + projectionTrackBox.width * projectionFraction(10.5),
     projectionTrackBox.y + projectionTrackBox.height / 2,
   );
   await projectionPage.waitForFunction((detourId) => (
@@ -2046,7 +2049,7 @@ await runLane("route-point-context", async () => {
   await projectionPage.locator("[data-route-point-context-close]").click();
   await projectionPage.locator("[data-route-point-context]").waitFor({ state: "detached", timeout: 5_000 });
   await projectionPage.mouse.click(
-    projectionTrackBox.x + projectionTrackBox.width * (11.5 / 14),
+    projectionTrackBox.x + projectionTrackBox.width * projectionFraction(11.5),
     projectionTrackBox.y + projectionTrackBox.height / 2,
   );
   await projectionPage.waitForFunction((ids) => (

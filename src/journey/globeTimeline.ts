@@ -171,6 +171,7 @@ export function timelineCursorStops(
   entries: readonly JourneyTimelineEntry[],
   maxStops = 512,
 ): number[] {
+  if (maxStops < 1) return [];
   const stops = new Set<number>();
   for (const entry of entries) {
     stops.add(entry.started);
@@ -180,13 +181,75 @@ export function timelineCursorStops(
   const sorted = [...stops].filter((value) => value >= 0 && value <= 1).sort(
     (left, right) => left - right,
   );
+  return thinTimelineStops(sorted, maxStops);
+}
+
+export function thinTimelineStops(sorted: number[], maxStops = 512): number[] {
+  if (maxStops < 1) return [];
   if (sorted.length <= maxStops) return sorted;
   // Thin densely-clustered stops to the budget, keeping the endpoints.
   const stride = Math.ceil(sorted.length / maxStops);
   const thinned = sorted.filter((_, index) => index % stride === 0);
-  if (thinned[0] !== sorted[0]) thinned.unshift(sorted[0]);
-  if (thinned.at(-1) !== sorted.at(-1)) thinned.push(sorted.at(-1)!);
+  if (thinned.at(-1) !== sorted.at(-1)) {
+    // A stride that divides the count exactly leaves no extra endpoint slot.
+    if (thinned.length === maxStops) thinned.pop();
+    thinned.push(sorted.at(-1)!);
+  }
   return thinned;
+}
+
+/** A short trip in a long Atlas must not light or activate future points
+ * months early. Use the full event set, before thinning playback stops. */
+export function pointRevealWindows(stops: readonly number[]) {
+  return new Map(stops.map((at, index) => [
+    at, index === 0 ? 0 : Math.min(0.015, (at - stops[index - 1]) / 4),
+  ]));
+}
+
+/** Replay and the forward shortcut both visit the first strictly later stop. */
+export function nextTimelineStop(stops: readonly number[], cursor: number) {
+  return stops.find((stop) => stop > cursor);
+}
+
+/**
+ * Give half the track to calendar time and half to the ordered replay moments.
+ * This opens dense clusters without dropping any dates inside a long gap.
+ * Only display and hit testing cross this boundary. Stops are the sorted,
+ * unique cursor values returned by timelineCursorStops.
+ */
+export function timelineScale(stops: readonly number[]) {
+  const positions = stops.length < 3 || stops[0] !== 0 || stops.at(-1) !== 1
+    ? stops
+    : stops.map((stop, index) => (stop + index / (stops.length - 1)) / 2);
+
+  const project = (value: number, from: readonly number[], to: readonly number[], hitRadius = 0) => {
+    if (positions === stops || value <= 0 || value >= 1) return value;
+    let left = 0;
+    let right = from.length - 1;
+    while (right - left > 1) {
+      const middle = (left + right) >>> 1;
+      if (from[middle] <= value) left = middle;
+      else right = middle;
+    }
+    const span = from[right] - from[left];
+    if (value === from[left]) return to[left];
+    // A pointer just before a mark can otherwise select a different journey.
+    // Compress the edge of the interval into the space next to the hit area,
+    // so crossing its boundary never skips dates or jumps the thumb.
+    const reach = Math.min(hitRadius * 2, span / 2);
+    let offset = value - from[left];
+    if (offset < reach) offset = Math.max(0, 2 * offset - reach);
+    else if (span - offset < reach) offset = Math.min(span, 2 * offset - span + reach);
+    if (offset === span) return to[right];
+    const fraction = offset / span;
+    return to[left] + fraction * (to[right] - to[left]);
+  };
+  return {
+    positions,
+    positionAt: (cursor: number) => project(cursor, stops, positions),
+    cursorAt: (position: number) => project(position, positions, stops),
+    pointerAt: (position: number, width: number) => project(position, positions, stops, 3 / width),
+  };
 }
 
 export type JourneyTimelineSelection = {
