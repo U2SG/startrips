@@ -1,0 +1,6 @@
+# Folded light around the original, independent Stop ring or transit bead.
+# One unit in the top projection is a CSS pixel in the route SVG.
+def fold(shape) = loft([(-1,[(x*0.24,y*0.24) for (x,y) in shape]),(0,shape),(3,[(x*0.24,y*0.24) for (x,y) in shape])])
+origin = fold([(0,3),(-7.5,0),(0,-3),(7.5,0)]) | move(-20,0,0)
+destination = fold([(0,7.5),(-4,0),(0,-7.5),(4,0)]) | move(20,0,0)
+focus = fold([(0,10),(-2.5,2.5),(-8,0),(-2.5,-2.5),(0,-10),(2.5,-2.5),(8,0),(2.5,2.5)])

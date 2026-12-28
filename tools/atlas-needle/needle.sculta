@@ -1,0 +1,4 @@
+# Sculta 0.5.1. Z-up folded compass needle. The raised ridge catches light
+# from the left. Only the orthographic top projection ships to the client.
+def outline(s) = [(0,14*s),(-5*s,0),(0,-14*s),(5*s,0)]
+needle = loft([(-1,outline(0.1)),(0,outline(1)),(4,outline(0.1))])

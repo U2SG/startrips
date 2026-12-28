@@ -82,6 +82,7 @@ import {
   type RoutePointPresentation,
   type RoutePointSelection,
 } from "./routePresentation";
+import { createRouteWaypoints, type WaypointTargets } from "./routeWaypoints";
 import {
   arbitrateRouteLabels,
   isCoincidentLabelAnchor,
@@ -2774,7 +2775,11 @@ export function ParticleEarthScene({
         }
       }
     };
+    const waypoints = createRouteWaypoints();
+    let waypointRouteId: string | null | undefined;
     const syncRoutePresentations = () => {
+      const targets: WaypointTargets = {};
+      waypointRouteId = latestNarrativeJourneyRoutePoint.current?.journeyId ?? latestActiveJourneyRouteId.current;
       for (const entry of routeVectorEntries) {
         const routeAttention = resolveRouteAttentionRole({
           routeId: entry.routeId,
@@ -2797,6 +2802,13 @@ export function ParticleEarthScene({
           point.element.dataset.attentionRole = presentation.attentionRole;
           point.element.dataset.temporalVisible = presentation.temporalVisible ? "true" : "false";
           point.element.setAttribute("r", String(routePointMarkerRadiusPx(presentation)));
+          // Only real, disclosed endpoints qualify. A filtered overview or a
+          // partly revealed route must not turn a middle stop into its end.
+          if (entry.routeId === waypointRouteId && presentation.temporalVisible) {
+            if (presentation.attentionRole === routeAttention) targets.focus = point;
+            else if (entry.routePointCount > 1 && point.routePointIndex === 0) targets.origin = point;
+            else if (entry.routePointCount > 1 && point.routePointIndex === entry.routePointCount - 1) targets.destination = point;
+          }
         }
         // #374: attention can land on a Route Point the ordinary candidate
         // pool did not cover, and selection does not rebuild this layer. Prepare
@@ -2842,6 +2854,7 @@ export function ParticleEarthScene({
           );
         }
       }
+      waypoints.sync(targets);
       // Label visibility is now a function of attention and temporal state, so
       // a selection change has to re-run the projection pass even when the
       // camera has not moved.
@@ -3730,6 +3743,8 @@ export function ParticleEarthScene({
           }
         });
 
+        if (entry.routeId === waypointRouteId) waypoints.project(projectedMarkers);
+
         // #193 read-back guard: compare the rendered line end against the
         // rendered marker for every Route Point where both are on screen. It
         // reads 0 while both derive from the one anchor and goes non-zero the
@@ -3837,9 +3852,11 @@ export function ParticleEarthScene({
             const markerRadius = Number.parseFloat(marker.getAttribute("r") ?? "");
             const markerStrokeWidth = Number.parseFloat(getComputedStyle(marker).strokeWidth);
             const leaderStrokeWidth = Number.parseFloat(getComputedStyle(label.leader).strokeWidth);
-            const leaderStartDistance =
+            const beadEdge =
               (Number.isFinite(markerRadius) ? markerRadius : 0)
-              + (Number.isFinite(markerStrokeWidth) ? markerStrokeWidth / 2 : 0)
+              + (Number.isFinite(markerStrokeWidth) ? markerStrokeWidth / 2 : 0);
+            // The widest folded facet reaches 3.7px on the leader's diagonal.
+            const leaderStartDistance = Math.max(beadEdge, marker.previousElementSibling?.hasAttribute("data-route-waypoint") ? 3.7 : 0)
               + 5
               + (Number.isFinite(leaderStrokeWidth) ? leaderStrokeWidth / 2 : 0);
             const leaderGapAxis = leaderStartDistance / Math.SQRT2;

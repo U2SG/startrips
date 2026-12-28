@@ -4,7 +4,6 @@ import {
   IconCommand,
   IconArrowRight,
   IconDots,
-  IconMapPin,
   IconPhoto,
   IconPlayerPlay,
   IconPlus,
@@ -27,8 +26,10 @@ import {
   type AtlasBrandMoment,
 } from "./atlasBrandState";
 import { CountUp } from "../motion/primitives/CountUp";
-import { useMagnet } from "../motion/primitives/Magnet";
-import { ScrambledText } from "../motion/primitives/ScrambledText";
+import { onMotionPreferenceChange, prefersReducedMotion } from "../motion/preferences";
+import { waypointFacets } from "../scene/waypointFacets";
+import { useJourneyChipSwipe } from "./useJourneyChipSwipe";
+import { AtlasNeedle } from "./AtlasNeedle";
 import { ShinyText } from "../motion/primitives/ShinyText";
 import { morphJourneyCard, runSharedElementMorph } from "../motion/primitives/sharedElement";
 import { LivingAtlasGlobe, type LivingAtlasGlobeProps } from "../scene/LivingAtlasGlobe";
@@ -638,8 +639,29 @@ export function releaseStalePlaybackSession(
     : session;
 }
 
-function preferredReducedMotion() {
-  return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+// Use the same silhouettes and route order as the projected globe. Never
+// substitute a nearby named stop for an anonymous endpoint.
+function JourneyRouteCaption({ journey }: { journey: Journey }) {
+  const points = journey.routePoints;
+  const start = points[0]?.label?.trim();
+  const end = points.at(-1)?.label?.trim();
+  if (points.length === 1 && start) return <div className="living-atlas__route-caption"><span>{start}</span></div>;
+  if (!start || !end) return null;
+  return (
+    <div className="living-atlas__route-caption">
+      <span>{start}</span>
+      <svg width="68" height="20" viewBox="0 0 68 20" fill="currentColor">
+        <path d="M8 12Q34 -3 60 12" fill="none" stroke="currentColor" opacity=".52" />
+        {(["origin", "destination"] as const).map((role) => (
+          <g key={role} transform={role === "origin" ? "translate(8 12)" : "translate(60 12)"}>
+            {waypointFacets[role].map(([opacity, d]) => <path key={d} d={d} opacity={opacity} />)}
+            <circle r="1.8" />
+          </g>
+        ))}
+      </svg>
+      <span>{end}</span>
+    </div>
+  );
 }
 
 export function resolveMobilePlaybackPresentation(
@@ -817,6 +839,7 @@ function JourneyCardMedia({
       {read.status === "ready" && asset.mimeType.startsWith("video/") ? (
         <video
           src={read.url}
+          data-atlas-cover-id={asset.id}
           aria-label={asset.fileName}
           autoPlay={!reduceMotion}
           loop={!reduceMotion}
@@ -829,6 +852,7 @@ function JourneyCardMedia({
       {read.status === "ready" && !asset.mimeType.startsWith("video/") ? (
         <img
           src={read.url}
+          data-atlas-cover-id={asset.id}
           alt={asset.fileName}
           loading="eager"
           onError={() => setRead({ status: "error" })}
@@ -840,7 +864,7 @@ function JourneyCardMedia({
           {read.status === "error" ? "媒体暂不可用" : "正在载入媒体"}
         </span>
       ) : null}
-      <figcaption>{String(journeyVisualMedia(journey).length).padStart(2, "0")} MEDIA</figcaption>
+      <figcaption>{journeyVisualMedia(journey).length} 段影像</figcaption>
     </figure>
   );
 }
@@ -1616,8 +1640,6 @@ export function LivingAtlasApp({
   );
   const mobileSheetActive = isMobileV2 && mobileSheetJourneyId !== null;
   const mobileSheetStoryActive = storyJourneyId !== null;
-  const mobileChipStartX = useRef<number | null>(null);
-  const mobileChipSwiped = useRef(false);
   const mobilePickerDialogRef = useModalFocus<HTMLElement>(
     () => setMobilePickerOpen(false),
     isMobileV2 && mobilePickerOpen,
@@ -1635,7 +1657,8 @@ export function LivingAtlasApp({
   globeFocusActiveRef.current = globeFocusMode;
   const loadRevision = useRef(0);
   const globePickAccept = useRef<((point: GlobePointPick) => void) | null>(null);
-  const reduceMotion = useMemo(preferredReducedMotion, []);
+  const [reduceMotion, setReduceMotion] = useState(prefersReducedMotion);
+  useEffect(() => onMotionPreferenceChange(setReduceMotion), []);
   // The wordmark moves only at a few meaningful nodes: entering the Atlas
   // once, waiting on a Journey mutation, and arriving after a save/restore.
   // The shell is not rendered while loading, so the first shell paint mounts
@@ -1663,8 +1686,6 @@ export function LivingAtlasApp({
     );
     return () => globalThis.clearTimeout(timeout);
   }, [brandMoment, brandMutationPending, status]);
-  const createMagnet = useMagnet<HTMLButtonElement>(14);
-  const storyMagnet = useMagnet<HTMLButtonElement>(14);
 
   // #21: the rewind cursor over the whole journey timeline. Only active while
   // the user is in globe focus mode; entering playback pauses rewind.
@@ -2438,11 +2459,13 @@ export function LivingAtlasApp({
     }
   }, [globeFocusMode]);
 
+  const pauseTimeline = timeCursor.pause;
   const exitGlobeFocus = useCallback(() => {
+    pauseTimeline();
     clearRoutePointContext();
     setGlobeFocusMode(false);
     globeFocusTriggerRef.current?.focus();
-  }, [clearRoutePointContext]);
+  }, [clearRoutePointContext, pauseTimeline]);
 
   useEffect(() => {
     if (
@@ -2936,6 +2959,12 @@ export function LivingAtlasApp({
     setMobilePickerOpen(false);
   }
 
+  const chipSwipe = useJourneyChipSwipe(
+    stepMobileJourney,
+    () => { if (mobileJourney) setMobileSheetJourneyId(mobileJourney.id); },
+    Boolean(isMobileV2 && view === "planet" && mobileJourney && !routePointContextVisible && !mobileSheetActive && !playbackActive && !globePickActive),
+  );
+
   function stepMobileJourney(direction: -1 | 1) {
     if (!mobileJourney || journeys.length < 2) return;
     const currentIndex = journeys.findIndex((journey) => journey.id === mobileJourney.id);
@@ -3204,10 +3233,9 @@ export function LivingAtlasApp({
           paintSource: true,
         })
       : null;
+    const cover = document.querySelector<HTMLElement>(".living-atlas__active-media [data-atlas-cover-id]");
     const sourceElement = routePointId === null
-      ? document.querySelector<HTMLElement>(
-        ".living-atlas__active-media img, .living-atlas__active-media video",
-      )
+      ? cover?.dataset.atlasCoverId === sharedAssetId ? cover : null
       : observationSource;
 
     runSharedElementMorph({
@@ -3352,9 +3380,11 @@ export function LivingAtlasApp({
           revealRoutePointContext(journeyId, returnRoutePointId);
         }
       },
-      resolveTarget: () => observationTarget ?? document.querySelector<HTMLElement>(
-        ".living-atlas__active-media img, .living-atlas__active-media video",
-      ),
+      resolveTarget: () => {
+        if (observationTarget) return observationTarget;
+        const cover = document.querySelector<HTMLElement>(".living-atlas__active-media [data-atlas-cover-id]");
+        return cover && cover.dataset.atlasCoverId === returnSource?.dataset.sharedMediaId ? cover : null;
+      },
       isTargetCurrent: observationTarget && journeyId && returnRoutePointId
         ? () => {
             if (activeJourneyIdRef.current !== journeyId) return false;
@@ -3904,7 +3934,7 @@ export function LivingAtlasApp({
             ) : null}
             <button type="button" className={view === "planet" ? "is-active" : ""} aria-current={view === "planet" ? "page" : undefined} onClick={() => setView("planet")}><IconWorld size={16} stroke={1.35} aria-hidden="true" />地球</button>
             <button type="button" className={view === "timeline" ? "is-active" : ""} aria-current={view === "timeline" ? "page" : undefined} onClick={() => setView("timeline")}><IconTimeline size={16} stroke={1.35} aria-hidden="true" />时间线</button>
-            {canCreateJourney ? <button ref={createMagnet.ref} onPointerMove={createMagnet.onPointerMove} onPointerLeave={createMagnet.onPointerLeave} type="button" className="living-atlas__create" onClick={openCreateComposer}><IconPlus size={17} stroke={1.4} aria-hidden="true" />记录旅程</button> : null}
+            {canCreateJourney ? <button type="button" className="living-atlas__create" onClick={openCreateComposer}><IconPlus size={17} stroke={1.4} aria-hidden="true" />记录旅程</button> : null}
             {shareClient && journeys.length > 0 ? (
               <button type="button" className="living-atlas__share" data-atlas-share-trigger="true" onClick={() => openShareSurface(null)}><IconShare size={16} stroke={1.35} aria-hidden="true" />分享多段旅程</button>
             ) : null}
@@ -4028,8 +4058,8 @@ export function LivingAtlasApp({
                   onClick={(event) => selectJourney(journey.id, event.currentTarget)}
                 >
                   <span aria-hidden="true" />
-                  <strong>{journey.title}</strong>
                   <small>{journey.startedOn}</small>
+                  <strong title={journey.title}>{journey.title}</strong>
                   <IconArrowRight className="living-atlas__journey-arrow" size={16} stroke={1.35} aria-hidden="true" />
                 </button>
               </li>
@@ -4135,29 +4165,32 @@ export function LivingAtlasApp({
               type="button"
               className="living-atlas__active-hit-area"
               aria-label={`打开旅程：${activeJourney.title}`}
+              aria-describedby="atlas-journey-summary"
               onClick={() => openJourneyStory(activeJourney.id, null, true)}
             />
             <div className="living-atlas__active-content" aria-hidden="true">
-              <p>{activeJourney.startedOn}{activeJourney.endedOn ? ` — ${activeJourney.endedOn}` : ""}</p>
-              <IconMapPin className="living-atlas__active-marker" size={18} stroke={1.25} aria-hidden="true" />
-              <h2><ScrambledText text={activeJourney.title} /></h2>
-              <dl className="living-atlas__active-stats">
-                <div><dt>路线点</dt><dd>{activeJourney.routePoints.length}</dd></div>
-                <div><dt>媒体</dt><dd>{journeyVisualMedia(activeJourney).length}</dd></div>
-                <div><dt>停靠</dt><dd>{activeJourney.routePoints.filter((point) => point.isStop).length}</dd></div>
-              </dl>
+              <p>
+                <AtlasNeedle className="living-atlas__active-marker" />
+                {activeJourney.startedOn}{activeJourney.endedOn ? ` — ${activeJourney.endedOn}` : ""}
+              </p>
+              <h2 key={activeJourney.id} title={activeJourney.title}>{activeJourney.title}</h2>
+              <JourneyRouteCaption journey={activeJourney} />
               <JourneyCardMedia
+                key={`media-${activeJourney.id}`}
                 journey={activeJourney}
                 reduceMotion={reduceMotion}
                 readMedia={readMedia}
               />
-              <p className={`living-atlas__active-note${activeJourney.note ? "" : " is-empty"}`}>
-                {activeJourney.note || "路线已经留在地球上，故事等待被打开。"}
-              </p>
+              <div id="atlas-journey-summary" className="living-atlas__active-meta">
+                <span>{activeJourney.routePoints.length} 个路线点</span>
+                <span>{activeJourney.routePoints.filter(point => point.isStop).length} 次停靠</span>
+                <span>{journeyVisualMedia(activeJourney).length} 段影像</span>
+              </div>
+              {activeJourney.note && <p className="living-atlas__active-note">{activeJourney.note}</p>}
             </div>
           </div>
           <div className="living-atlas__active-actions">
-            <button ref={storyMagnet.ref} onPointerMove={storyMagnet.onPointerMove} onPointerLeave={storyMagnet.onPointerLeave} type="button" onClick={() => openJourneyStory(activeJourney.id, null, true)}>
+            <button type="button" onClick={() => openJourneyStory(activeJourney.id, null, true)}>
               <span>打开故事</span>
               <span className="living-atlas__active-action-icon" aria-hidden="true"><IconArrowRight size={17} stroke={1.35} /></span>
             </button>
@@ -4271,35 +4304,12 @@ export function LivingAtlasApp({
             aria-hidden={routePointContextVisible || undefined}
             aria-label={`查看当前旅程详情：${mobileJourney.title}。左右滑动切换旅程`}
             data-playback-journey={mobileJourney.id}
-            onPointerDown={(event) => {
-              mobileChipStartX.current = event.clientX;
-              mobileChipSwiped.current = false;
-            }}
-            onPointerUp={(event) => {
-              const start = mobileChipStartX.current;
-              mobileChipStartX.current = null;
-              if (start === null) return;
-              const delta = event.clientX - start;
-              if (Math.abs(delta) < 34) return;
-              mobileChipSwiped.current = true;
-              stepMobileJourney(delta < 0 ? 1 : -1);
-            }}
-            onPointerCancel={() => {
-              mobileChipStartX.current = null;
-              mobileChipSwiped.current = false;
-            }}
-            onClick={() => {
-              if (mobileChipSwiped.current) {
-                mobileChipSwiped.current = false;
-                return;
-              }
-              setMobileSheetJourneyId(mobileJourney.id);
-            }}
+            {...chipSwipe.handlers}
           >
-            <span className="mobile-v2__journey-light" aria-hidden="true" />
-            <span className="mobile-v2__journey-copy">
+            <AtlasNeedle className="mobile-v2__journey-light" />
+            <span ref={chipSwipe.copyRef} className="mobile-v2__journey-copy">
               <small>{mobileJourney.startedOn}{mobileJourney.endedOn ? ` — ${mobileJourney.endedOn}` : ""}</small>
-              <strong>{mobileJourney.title}</strong>
+              <strong key={mobileJourney.id}>{mobileJourney.title}</strong>
               <span>{mobilePoint?.label || `${mobileJourney.routePoints.length} 个路线点`}</span>
             </span>
             <IconArrowRight size={17} stroke={1.35} aria-hidden="true" />

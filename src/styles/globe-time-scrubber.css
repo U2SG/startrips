@@ -18,50 +18,30 @@
 }
 
 .globe-time-scrubber__play {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 1px solid rgba(118, 198, 188, 0.3);
-  border-radius: 50%;
-  background: transparent;
+  --press-border: rgba(118, 198, 188, 0.3);
+  --press-fill: transparent;
   color: var(--atlas-cyan);
-  cursor: pointer;
-  transition:
-    border-color var(--motion-ui, 260ms) ease,
-    color var(--motion-ui, 260ms) ease,
-    background-color var(--motion-ui, 260ms) ease,
-    transform var(--motion-micro, 240ms) ease;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .globe-time-scrubber__play:hover {
-    border-color: rgba(118, 227, 211, 0.62);
-    background: rgba(118, 227, 211, 0.08);
-    transform: scale(1.06);
-  }
-}
-
-.globe-time-scrubber__play:active {
-  transform: scale(0.96);
+.globe-time-scrubber__play::before {
+  inset: 2px;
 }
 
 .globe-time-scrubber__play.is-active,
 .globe-time-scrubber__play[aria-pressed="true"] {
-  border-color: var(--atlas-acid);
+  --press-border: var(--atlas-acid);
   color: var(--atlas-acid);
 }
 
 .globe-time-scrubber__track-wrap {
-  min-width: min(320px, 46vw);
+  min-width: clamp(310px, 40vw, 560px);
   display: grid;
   gap: 5px;
 }
 
 .globe-time-scrubber__track {
   position: relative;
-  height: 22px;
+  height: 32px;
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -77,7 +57,27 @@
   outline-offset: 4px;
 }
 
-/* The visual track is 1-2px; the 22px hit area keeps mobile taps easy. */
+/* Keep the outer halves of the two endpoint thumbs draggable. */
+.globe-time-scrubber__track::after {
+  content: "";
+  position: absolute;
+  inset: 0 -12px;
+}
+
+/* The two ink levels meet at the needle. Stroke height signals density. */
+.globe-time-scrubber__marks {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 16px;
+  overflow: visible;
+  color: var(--atlas-cyan);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.88;
+  pointer-events: none;
+}
+
 .globe-time-scrubber__track::before {
   content: "";
   position: absolute;
@@ -91,56 +91,78 @@
 .globe-time-scrubber__fill {
   position: absolute;
   left: 0;
+  width: 100%;
   height: 2px;
+  transform-origin: left;
   border-radius: 999px;
-  background: var(--atlas-cyan);
-  box-shadow: 0 0 8px rgba(118, 227, 211, 0.35);
+  background: linear-gradient(90deg, rgba(118, 227, 211, 0.44), var(--atlas-cyan));
   pointer-events: none;
 }
 
 .globe-time-scrubber__cursor {
   position: absolute;
   top: 50%;
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  background: rgba(2, 10, 11, 0.95);
-  border: 1px solid var(--atlas-cyan);
+  background: #031412;
   color: var(--atlas-cyan);
   transform: translate(-50%, -50%);
   pointer-events: none;
-  transition: transform var(--motion-micro, 240ms) var(--motion-ease-out, ease),
-    border-color var(--motion-ui, 260ms) ease;
 }
 
-.globe-time-scrubber__track:focus-visible .globe-time-scrubber__cursor {
-  border-color: #aef2e4;
-  transform: translate(-50%, -50%) scale(1.14);
+.globe-time-scrubber__cursor svg {
+  width: 100%;
+  height: 100%;
+  transition: transform var(--motion-instant) var(--motion-ease-out);
+}
+
+.globe-time-scrubber__track:focus-visible .globe-time-scrubber__cursor,
+.globe-time-scrubber[data-seeking] .globe-time-scrubber__cursor {
+  color: #e0fff6;
+  box-shadow: 0 0 0 2px rgba(118, 227, 211, 0.28);
+}
+
+.globe-time-scrubber[data-seeking] .globe-time-scrubber__date {
+  color: var(--atlas-text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .globe-time-scrubber[data-seeking] .globe-time-scrubber__cursor svg {
+    transform: scale(1.15);
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
   .globe-time-scrubber__track:hover .globe-time-scrubber__cursor {
-    border-color: #aef2e4;
-    transform: translate(-50%, -50%) scale(1.14);
+    color: #e0fff6;
   }
 }
 
 .globe-time-scrubber__ticks {
-  display: flex;
-  justify-content: space-between;
-  color: var(--atlas-faint);
-  font: 500 7px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  position: relative;
+  height: 1em;
+  color: #90aaa4;
+  font: 500 9px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
   letter-spacing: 0.08em;
+  white-space: nowrap;
   pointer-events: none;
 }
 
+.globe-time-scrubber__ticks span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.globe-time-scrubber__ticks span:first-child { transform: none; }
+.globe-time-scrubber__ticks span:last-child { transform: translateX(-100%); }
+
 .globe-time-scrubber__date {
-  min-width: 44px;
-  color: var(--atlas-muted);
-  font: 400 11px/1 var(--archive-serif);
+  min-width: 78px;
+  color: #b1d8ce;
+  font: 500 11px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
   letter-spacing: 0.06em;
+  white-space: nowrap;
 }
 
 /* #194: the scrubber is an Atlas control and compacts for the same product
@@ -160,4 +182,5 @@
 :where(.globe-time-scrubber[data-mobile-v2="on"]) .globe-time-scrubber__track-wrap {
   min-width: 0;
   flex: 1;
+  margin-inline: 6px 10px;
 }

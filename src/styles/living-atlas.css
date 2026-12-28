@@ -865,10 +865,10 @@ button.living-atlas-globe__pick {
      rail with `inert`, opacity and pointer-events instead. */
   visibility: visible;
   z-index: var(--z-surface-18);
-  top: clamp(152px, 17vh, 184px);
+  top: clamp(98px, 17svh, 184px);
   left: clamp(24px, 3vw, 48px);
   width: min(300px, 23vw);
-  max-height: calc(100svh - clamp(186px, 25svh, 262px));
+  max-height: calc(100svh - clamp(98px, 17svh, 184px) - 24px);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 14px;
@@ -948,40 +948,61 @@ button.living-atlas-globe__pick {
   position: relative;
   min-height: 68px;
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto auto;
+  grid-template-columns: 16px minmax(0, 1fr) 16px;
+  grid-template-rows: auto auto;
+  align-content: center;
   align-items: center;
-  gap: 11px;
+  gap: 5px 12px;
   padding: 10px 12px;
   border: 1px solid transparent;
-  background: rgba(2, 10, 10, 0.52);
-  color: #81958f;
+  color: #b1c5be;
   text-align: left;
   cursor: pointer;
-  backdrop-filter: blur(10px);
+  background: rgba(3, 12, 12, 0.62);
 }
 
 .living-atlas__journey-rail button.is-active {
-  border-color: color-mix(in srgb, var(--journey-color) 48%, transparent);
-  background: rgba(6, 20, 18, 0.76);
+  background: color-mix(in srgb, var(--journey-color) 7%, #061010);
+  border-color: transparent;
   color: var(--atlas-text);
-  box-shadow: inset 0 0 24px color-mix(in srgb, var(--journey-color) 8%, transparent);
+}
+
+.living-atlas__journey-rail button:focus-visible {
+  outline: 1px solid var(--journey-color);
+  outline-offset: -2px;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .living-atlas__journey-rail button:hover {
-    border-color: color-mix(in srgb, var(--journey-color) 48%, transparent);
-    background: rgba(6, 20, 18, 0.76);
     color: var(--atlas-text);
-    box-shadow: inset 0 0 24px color-mix(in srgb, var(--journey-color) 8%, transparent);
+    border-color: color-mix(in srgb, var(--journey-color) 36%, transparent);
   }
 }
 
+.living-atlas__journey-rail button > span,
+.living-atlas__journey-arrow {
+  grid-row: 1 / 3;
+}
+
 .living-atlas__journey-rail button > span {
+  justify-self: center;
   width: 6px;
   height: 6px;
   border: 1px solid var(--journey-color);
   border-radius: 50%;
   box-shadow: 0 0 9px color-mix(in srgb, var(--journey-color) 68%, transparent);
+}
+
+/* The line ends at the first and last bead and scrolls with the rail. */
+.living-atlas__journey-rail li:not(:last-child) button::after {
+  content: "";
+  position: absolute;
+  top: calc(50% + 12px);
+  left: 19.5px;
+  height: calc(100% - 14px);
+  width: 1px;
+  background: rgba(146, 186, 172, 0.18);
+  pointer-events: none;
 }
 
 .living-atlas__journey-rail button.is-active > span {
@@ -990,22 +1011,26 @@ button.living-atlas-globe__pick {
 
 .living-atlas__journey-rail strong {
   overflow: hidden;
-  font-size: 12px;
-  font-weight: 500;
+  font: 500 16px/1.35 var(--archive-serif);
   letter-spacing: 0.04em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.living-atlas__journey-rail button.is-active small {
+  color: color-mix(in srgb, var(--journey-color) 72%, var(--atlas-text));
+}
+
 .living-atlas__journey-rail small {
-  color: #60746f;
-  font: 500 8px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  color: #91a8a1;
+  font: 500 10px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
 }
 
 .living-atlas__journey-arrow {
+  grid-column: 3;
   color: var(--journey-color);
   opacity: 0;
-  transform: translateX(-7px);
+  transform: translateX(-3px);
   transition: opacity var(--motion-micro) ease, transform var(--motion-micro) var(--motion-ease-out);
 }
 
@@ -1025,73 +1050,53 @@ button.living-atlas-globe__pick {
   --journey-color: var(--atlas-warm);
   position: absolute;
   z-index: var(--z-surface-20);
-  top: clamp(172px, 22vh, 232px);
+  --card-top: clamp(96px, calc(50svh - 240px), 28svh);
+  top: var(--card-top);
   right: clamp(26px, 3.2vw, 52px);
-  width: min(306px, 27vw);
-  min-height: 430px;
+  width: clamp(272px, 25vw, 312px);
+  max-height: calc(100svh - var(--card-top) - 16px);
   display: flex;
   flex-direction: column;
-  padding: 28px;
-  border: 1px solid color-mix(in srgb, var(--journey-color) 46%, var(--atlas-line));
-  background: rgba(3, 12, 13, 0.88);
-  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.34), inset 0 0 52px rgba(118, 227, 211, 0.025);
-  backdrop-filter: blur(22px);
-}
-
-/* ML-12 Border Glow: a soft, static arc of journey-colored light marks the active card (glow is a state, not a loop). */
-.living-atlas__active::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  background: conic-gradient(
-    from var(--atlas-border-angle, 0deg),
-    transparent 0deg,
-    transparent 210deg,
-    var(--journey-color) 300deg,
-    transparent 360deg
-  );
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  pointer-events: none;
-}
-
-@property --atlas-border-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
+  padding: clamp(18px, 2vw, 24px);
+  border: 1px solid color-mix(in srgb, var(--journey-color) 28%, var(--atlas-line));
+  background: rgba(3, 13, 13, 0.98);
+  box-shadow: 0 16px 56px rgba(0, 0, 0, 0.22);
 }
 
 .living-atlas__active-content > p:first-child {
   margin: 0;
-  color: var(--atlas-faint);
-  font: 500 8px/1.2 ui-monospace, "SFMono-Regular", Consolas, monospace;
-  letter-spacing: 0.15em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #a8beb7;
+  font: 500 10px/1.2 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  letter-spacing: 0.04em;
 }
 
 .living-atlas__active-marker {
-  margin-top: 30px;
+  flex: none;
+  transform: rotate(32deg);
   color: var(--journey-color);
 }
 
 .living-atlas__active h2 {
-  margin: 12px 0 13px;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin: 12px 0;
   font-family: var(--archive-serif);
   font-size: clamp(32px, 3vw, 44px);
   font-weight: 400;
-  line-height: 1.08;
+  line-height: 1.16;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   letter-spacing: -0.025em;
 }
 
 .living-atlas__active-media {
   position: relative;
-  height: 96px;
+  height: clamp(82px, 15svh, 144px);
   flex: 0 0 auto;
   overflow: hidden;
   margin: 16px 0 0;
@@ -1108,12 +1113,16 @@ button.living-atlas-globe__pick {
   object-position: center;
 }
 
-.living-atlas__active-media::after {
+.mobile-v2__sheet .living-atlas__active-media::after {
   content: "";
   position: absolute;
   inset: 0;
   background: linear-gradient(180deg, transparent 46%, rgba(1, 7, 8, 0.72));
   pointer-events: none;
+}
+
+.living-atlas__active .living-atlas__active-media figcaption {
+  display: none;
 }
 
 .living-atlas__active-media figcaption {
@@ -1141,34 +1150,51 @@ button.living-atlas-globe__pick {
   color: #ad8f82;
 }
 
-.living-atlas__active.has-media .living-atlas__active-marker {
-  margin-top: 16px;
-}
-
 .living-atlas__active.has-media h2 {
   margin-top: 8px;
   font-size: clamp(29px, 2.5vw, 38px);
 }
 
-.living-atlas__active.has-media .living-atlas__active-note {
+.living-atlas__route-caption,
+.living-atlas__active-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #bad0c8;
+  font-size: 13px;
+}
+
+.living-atlas__route-caption svg {
+  color: var(--journey-color);
+  flex: none;
+}
+
+.living-atlas__route-caption span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.living-atlas__active-meta {
   margin-top: 12px;
-  -webkit-line-clamp: 1;
+  color: #96b1a9;
+  font: 500 11px/1.5 var(--archive-sans);
+}
+
+.living-atlas__active-meta span + span {
+  padding-left: 10px;
+  border-left: 1px solid var(--atlas-line);
 }
 
 .living-atlas__active-note {
   display: -webkit-box;
   overflow: hidden;
-  margin: 22px 0 0;
-  color: #a5b6b1;
-  font-family: var(--archive-serif);
-  font-size: 13px;
-  line-height: 1.9;
+  margin: 10px 0 0;
+  color: #b6c9c1;
+  font: 400 14px/1.7 var(--archive-serif);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-}
-
-.living-atlas__active-note.is-empty {
-  color: var(--atlas-faint);
+  overflow-wrap: anywhere;
 }
 
 /* The narrative/media region opens the Story as one surface. Explicit Story
@@ -1177,8 +1203,7 @@ button.living-atlas-globe__pick {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
+  overflow: hidden;
 }
 
 .living-atlas__active-content {
@@ -1199,23 +1224,22 @@ button.living-atlas-globe__pick {
   position: relative;
   z-index: var(--z-content-2);
   display: grid;
-  gap: 10px;
-  margin-top: auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 18px;
 }
 
-/* The card's one acid primary. The arrow disc is an inset concentric with the
-   pill's end, inside the full 44px box. */
 .living-atlas__active-actions > button {
   min-height: var(--control-height);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 5px 0 var(--control-pad-x);
-  border: 1px solid var(--control-primary);
+  justify-content: center;
+  gap: 8px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--journey-color) 52%, transparent);
   border-radius: var(--control-radius);
-  background: var(--control-primary);
-  color: var(--control-primary-ink);
-  box-shadow: 0 12px 36px rgba(200, 255, 61, 0.18);
+  background: color-mix(in srgb, var(--journey-color) 14%, #06100e);
+  color: var(--atlas-text);
   cursor: pointer;
   font-size: 11px;
   font-weight: 600;
@@ -1228,34 +1252,16 @@ button.living-atlas-globe__pick {
 }
 
 .living-atlas__active-action-icon {
-  width: 32px;
-  height: 32px;
   display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 50%;
-  background: #06100e;
-  color: var(--atlas-acid);
+  color: var(--journey-color);
 }
 
-/* #19: the playback entry is a quieter secondary pill beside 打开故事. */
 .living-atlas__active .living-atlas__active-play {
-  min-height: var(--control-height);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--control-gap);
-  margin-top: 10px;
-  padding: 0 var(--control-pad-x);
-  border: 1px solid var(--control-line);
-  border-radius: var(--control-radius);
+  border-color: var(--control-line);
   background: var(--control-fill);
   color: var(--control-ink);
-  box-shadow: none;
-  cursor: pointer;
-  font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1270,15 +1276,60 @@ button.living-atlas-globe__pick {
 }
 
 .living-atlas__active.has-playback-menu {
-  max-height: calc(100svh - clamp(172px, 22vh, 232px) - 16px);
+  --card-top: clamp(92px, calc(50svh - 314px), 24svh);
+  max-height: calc(100svh - var(--card-top) - 12px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
+.living-atlas__active.has-playback-menu .living-atlas__active-note,
+.living-atlas__active.has-playback-menu .living-atlas__active-meta {
+  display: none;
+}
+
+@media (max-height: 700px) {
+  .living-atlas__active {
+    padding: 16px;
+  }
+
+  .living-atlas__active h2,
+  .living-atlas__active.has-media h2 {
+    font-size: 26px;
+    margin: 6px 0 8px;
+  }
+
+  .living-atlas__active .living-atlas__active-media {
+    margin-top: 10px;
+    height: clamp(64px, 15svh, 96px);
+  }
+
+  .living-atlas__active .living-atlas__active-note {
+    -webkit-line-clamp: 1;
+  }
+
+  .living-atlas__active-actions {
+    margin-top: 12px;
+  }
+}
+
+@media (max-height: 500px) {
+  .living-atlas__active h2,
+  .living-atlas__active.has-media h2 {
+    -webkit-line-clamp: 2;
+    font-size: 22px;
+  }
+
+  .living-atlas__active .living-atlas__active-note,
+  .living-atlas__active .living-atlas__active-meta {
+    display: none;
+  }
+}
+
 .living-atlas__playback-mode-menu {
+  grid-column: 1 / -1;
   display: grid;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 2px;
   padding: 8px;
   border: 1px solid rgba(118, 198, 188, 0.24);
   border-radius: 18px;
@@ -5981,16 +6032,6 @@ body:has(.journey-composer-backdrop.is-globe-picking) .mobile-v2__account-trigge
   85%, 100% { background-position: -60% 0; }
 }
 
-/* ML-13 Magnet: magnetic CTA buttons spring back with the same motion
-   language used elsewhere in the atlas. */
-.living-atlas__header nav .living-atlas__create,
-.living-atlas__active-actions > button {
-  transition:
-    transform 240ms var(--motion-ease-soft),
-    border-color 180ms ease,
-    background 180ms ease;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .motion-staged > *,
   .particle-earth-route__point,
@@ -6965,17 +7006,9 @@ button.living-atlas__globe-focus-exit {
     font-size: 27px;
   }
 
-  .living-atlas__active.has-media .living-atlas__active-marker {
-    margin-top: 12px;
-  }
-
   .living-atlas__active-media {
     height: 64px;
     margin-top: 10px;
-  }
-
-  .living-atlas__active.has-media .living-atlas__active-note {
-    display: none;
   }
 
   .living-atlas__active-actions > button {
@@ -8208,10 +8241,10 @@ button.living-atlas__globe-focus-exit {
   min-width: 0;
   height: 100%;
   display: grid;
-  grid-template-columns: 5px minmax(0, 1fr) 24px;
+  grid-template-columns: 36px minmax(0, 1fr) 24px;
   align-items: center;
   gap: 10px;
-  padding: 7px 12px 7px 8px;
+  padding: 4px 12px 4px 8px;
   border: 0;
   border-radius: 17px 17px 0 0;
   background: transparent;
@@ -8222,11 +8255,23 @@ button.living-atlas__globe-focus-exit {
 }
 
 .mobile-v2__journey-light {
-  width: 5px;
-  height: 36px;
-  border-radius: 999px;
-  background: var(--journey-gradient, var(--journey-color));
-  box-shadow: 0 0 18px color-mix(in srgb, var(--journey-color) 48%, transparent);
+  justify-self: center;
+  transform: rotate(32deg);
+  color: var(--journey-color);
+}
+
+.mobile-v2__journey-chip > svg:last-child {
+  color: #a8c5bd;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-v2__journey-light {
+    transition: transform var(--motion-instant) var(--motion-ease-out);
+  }
+
+  .mobile-v2__journey-chip:active .mobile-v2__journey-light {
+    transform: rotate(20deg);
+  }
 }
 
 .mobile-v2__journey-copy,
@@ -8262,6 +8307,17 @@ button.living-atlas__globe-focus-exit {
   font: 500 9px/1.1 var(--archive-sans);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.mobile-v2__journey-copy small {
+  color: #a4bab3;
+  font-size: 10px;
+  letter-spacing: 0.035em;
+}
+
+.mobile-v2__journey-copy > span {
+  color: #afc7bf;
+  font-size: 11px;
 }
 
 /* The time row keeps the second row even while the journey row is hidden, so
@@ -8328,9 +8384,6 @@ button.living-atlas__globe-focus-exit {
   border: 1px solid rgba(118, 198, 188, 0.24);
   border-radius: 50%;
   background: rgba(6, 28, 27, 0.4);
-  transition:
-    border-color var(--motion-ui, 260ms) ease,
-    background-color var(--motion-ui, 260ms) ease;
 }
 
 .mobile-v2__timeline .globe-time-scrubber__play:is(.is-active, [aria-pressed="true"])::before {
@@ -8354,14 +8407,18 @@ button.living-atlas__globe-focus-exit {
   gap: 0;
 }
 
+.mobile-v2__timeline .globe-time-scrubber__track {
+  height: 44px;
+}
+
 .mobile-v2__timeline .globe-time-scrubber__ticks {
   display: none;
 }
 
 .mobile-v2__timeline .globe-time-scrubber__date {
   min-width: 68px;
-  color: rgba(191, 211, 204, 0.62);
-  font: 500 9px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  color: #a8c7be;
+  font: 500 10px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
   text-align: right;
 }
 
@@ -8555,11 +8612,8 @@ button.living-atlas__globe-focus-exit {
   overflow: hidden;
 }
 
-/* One stats block for the Journey: the compact sheet centres it, the desktop
-   active card keeps it flush with its left-aligned text. Hairlines only, no
-   fill: it is a data row, not a control. */
-.mobile-v2__stats,
-.living-atlas__active-stats {
+/* Keep the phone sheet's summary distinct from the interactive rows. */
+.mobile-v2__stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   margin: 0 0 12px;
@@ -8567,45 +8621,28 @@ button.living-atlas__globe-focus-exit {
   border-bottom: 1px solid rgba(118, 198, 188, 0.1);
 }
 
-.mobile-v2__stats div,
-.living-atlas__active-stats div {
+.mobile-v2__stats div {
   display: grid;
   gap: 4px;
   padding: 10px 8px;
   text-align: center;
 }
 
-.mobile-v2__stats div + div,
-.living-atlas__active-stats div + div {
+.mobile-v2__stats div + div {
   border-left: 1px solid rgba(118, 198, 188, 0.09);
 }
 
-.mobile-v2__stats dt,
-.living-atlas__active-stats dt {
-  color: rgba(143, 179, 168, 0.55);
-  font: 550 8px/1 var(--archive-sans);
+.mobile-v2__stats dt {
+  color: #93aca3;
+  font: 550 10px/1 var(--archive-sans);
   letter-spacing: 0.08em;
 }
 
-.mobile-v2__stats dd,
-.living-atlas__active-stats dd {
+.mobile-v2__stats dd {
   margin: 0;
   color: rgba(232, 244, 239, 0.92);
   font: 500 20px/1 var(--archive-serif);
   font-variant-numeric: tabular-nums;
-}
-
-.living-atlas__active-stats {
-  margin: 0;
-}
-
-.living-atlas__active-stats div {
-  padding: 10px 10px 10px 0;
-  text-align: left;
-}
-
-.living-atlas__active-stats div + div {
-  padding-left: 12px;
 }
 
 .mobile-v2__sheet-note {
@@ -8890,20 +8927,16 @@ button.living-atlas__globe-focus-exit {
   }
 
   .mobile-v2__journey-chip {
-    grid-template-columns: 4px minmax(0, 1fr) 20px;
+    grid-template-columns: 30px minmax(0, 1fr) 20px;
     gap: 8px;
     padding-right: 10px;
   }
 
   .mobile-v2__timeline .globe-time-scrubber {
-    gap: 6px;
+    gap: 10px;
     padding-right: 10px;
   }
 
-  .mobile-v2__timeline .globe-time-scrubber__date {
-    min-width: 58px;
-    font-size: 8px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
