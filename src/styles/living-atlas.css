@@ -6757,13 +6757,6 @@ button.living-atlas__globe-focus-exit {
     padding-right: 306px;
   }
 
-  .living-atlas__header nav {
-    right: clamp(220px, 30vw, 300px);
-    left: auto;
-    width: auto;
-    transform: none;
-  }
-
   .living-atlas__brand h1 {
     display: none;
   }
