@@ -103,7 +103,8 @@ export function createJourneyChipGesture(step: Step) {
     window.addEventListener("pointerup", finish, options);
     window.addEventListener("pointercancel", finish, options);
     window.addEventListener("pointerdown", (event) => { if (event.pointerId !== pointerId) finish(); }, options);
-    window.addEventListener("blur", () => finish(), options);
+    // Focusing the chip blurs the previous control between pointerdown and pointerup.
+    window.addEventListener("blur", (event) => { if (event.target === window) finish(); }, options);
     button.addEventListener("lostpointercapture", (event) => { if (event.target === button) finish(event); }, options);
   }
 

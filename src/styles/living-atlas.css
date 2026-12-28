@@ -1051,10 +1051,10 @@ button.living-atlas-globe__pick {
   position: absolute;
   z-index: var(--z-surface-20);
   --card-top: clamp(96px, calc(50svh - 240px), 28svh);
-  top: var(--card-top);
+  top: var(--detail-zoom-band, var(--card-top));
   right: clamp(26px, 3.2vw, 52px);
   width: clamp(272px, 25vw, 312px);
-  max-height: calc(100svh - var(--card-top) - 16px);
+  max-height: calc(100svh - var(--detail-zoom-band, var(--card-top)) - 16px);
   display: flex;
   flex-direction: column;
   padding: clamp(18px, 2vw, 24px);
@@ -1277,7 +1277,7 @@ button.living-atlas-globe__pick {
 
 .living-atlas__active.has-playback-menu {
   --card-top: clamp(92px, calc(50svh - 314px), 24svh);
-  max-height: calc(100svh - var(--card-top) - 12px);
+  max-height: calc(100svh - var(--detail-zoom-band, var(--card-top)) - 12px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -9563,11 +9563,16 @@ body:has(.journey-share) .account-dock {
 /* ST-065: one compact, non-modal Home context surface. It is context-first,
    contains no coordinates/address semantics, and yields entirely to narrative
    owners in LivingAtlasApp. */
+.living-atlas.is-globe-focus[data-mobile-v2="off"]:has(.globe-time-scrubber) {
+  /* The 64px scrubber and a 12px gap share the bottom inset with Home. */
+  --home-scrubber-clearance: 76px;
+}
+
 .living-atlas__home-base-context {
   position: absolute;
   z-index: var(--z-chrome-73);
   right: calc(env(safe-area-inset-right) + 24px);
-  bottom: calc(env(safe-area-inset-bottom) + 28px);
+  bottom: calc(env(safe-area-inset-bottom) + 28px + var(--home-scrubber-clearance, 0px));
   width: min(320px, calc(100vw - 48px));
   padding: 16px;
   border: 1px solid color-mix(in srgb, var(--atlas-cyan) 28%, var(--atlas-line));
@@ -9575,7 +9580,7 @@ body:has(.journey-share) .account-dock {
   background: rgba(2, 10, 11, 0.78);
   box-shadow: 0 22px 64px rgba(0, 0, 0, 0.3);
   backdrop-filter: blur(18px);
-  max-height: calc(100dvh - 80px);
+  max-height: calc(100dvh - 80px - var(--home-scrubber-clearance, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -9640,7 +9645,7 @@ body:has(.journey-share) .account-dock {
   top: 96px;
   right: calc(env(safe-area-inset-right) + 24px);
   width: min(360px, calc(100vw - 48px));
-  max-height: calc(100dvh - 124px);
+  max-height: calc(100dvh - 124px - var(--home-scrubber-clearance, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 16px;
@@ -9663,11 +9668,11 @@ body:has(.journey-share) .account-dock {
 
 .living-atlas[data-mobile-v2="off"]:has(.living-atlas-globe:is([data-earth-dive="blending"], [data-earth-dive="detail"])) .living-atlas__everyday-context {
   top: var(--detail-zoom-band);
-  max-height: calc(100dvh - var(--detail-zoom-band) - 28px);
+  max-height: calc(100dvh - var(--detail-zoom-band) - 28px - var(--home-scrubber-clearance, 0px));
 }
 
 .living-atlas[data-mobile-v2="off"]:has(.living-atlas-globe:is([data-earth-dive="blending"], [data-earth-dive="detail"])) .living-atlas__home-base-context {
-  max-height: calc(100dvh - var(--detail-zoom-band) - 28px - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - var(--detail-zoom-band) - 28px - env(safe-area-inset-bottom) - var(--home-scrubber-clearance, 0px));
 }
 
 .living-atlas[data-mobile-v2="off"]:has(.living-atlas-globe:is([data-earth-dive="blending"], [data-earth-dive="detail"])) .living-atlas__route-point-context {

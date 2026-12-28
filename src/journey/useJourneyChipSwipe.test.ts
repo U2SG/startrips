@@ -76,6 +76,15 @@ describe("mobile journey chip", () => {
     expect(allowClick(1)).toBe(false);
   });
 
+  it("accepts a tap when focus leaves another control on pointerdown", () => {
+    const { send, allowClick } = chip();
+    const blur = new Event("blur");
+    Object.defineProperty(blur, "target", { value: new EventTarget() });
+    window.dispatchEvent(blur);
+    send("pointerup");
+    expect(allowClick(1)).toBe(true);
+  });
+
   it.each(["blur", "lostpointercapture", "pointercancel", "pointerdown"])("cancels on %s", (type) => {
     const { send, step, allowClick, button } = chip();
     send("pointermove", 50);

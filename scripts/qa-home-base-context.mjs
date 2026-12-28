@@ -773,6 +773,16 @@ await runLane("home-base-context", async () => {
   await page.keyboard.press("Home");
   const historicalMarker = page.locator(`[data-home-base-period-id="${HISTORICAL_HOME.id}"]`);
   await historicalMarker.waitFor({ state: "visible", timeout: 15_000 });
+  // Home lands at midnight. The overlapping point only occurs at noon, so
+  // advance one event instead of relying on a future point being pickable.
+  const midnight = await scrubber.getAttribute("aria-valuenow");
+  await page.keyboard.press("Shift+ArrowRight");
+  const noon = await scrubber.getAttribute("aria-valuenow");
+  const start = Date.parse(journeys[0].startedOn);
+  const firstStop = 100 * (Date.parse(journeys[0].routePoints[0].occurredAt) - start)
+    / (Date.parse(journeys[1].routePoints[0].occurredAt) - start);
+  record("one event advances from the Journey date to its first visit", { midnight, noon },
+    midnight === "0" && noon !== null && Math.abs(Number(noon) - firstStop) < 0.00001);
   // The historical Journey point intentionally shares this Home coordinate; the
   // fixture is geographically separated from current Beijing so the opening
   // Home-pointer check is not accidentally owned by this historical Route Point.
