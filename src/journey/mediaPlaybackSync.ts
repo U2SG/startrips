@@ -18,7 +18,7 @@ export function rewindPlaybackMediaElement(element: RestartablePlaybackMediaElem
 export function syncPlaybackMediaElement(
   element: PlaybackMediaElement | null,
   playing: boolean,
-  onPlayFailure?: () => void,
+  onPlayFailure?: (error: unknown) => void,
 ) {
   let cancelled = false;
   const cancel = () => {
@@ -33,12 +33,29 @@ export function syncPlaybackMediaElement(
   try {
     const result = element.play();
     if (result && typeof result.then === "function") {
-      void result.catch(() => {
-        if (!cancelled) onPlayFailure?.();
+      void result.catch((error) => {
+        if (!cancelled) onPlayFailure?.(error);
       });
     }
-  } catch {
-    if (!cancelled) onPlayFailure?.();
+  } catch (error) {
+    if (!cancelled) onPlayFailure?.(error);
   }
   return cancel;
+}
+
+// Mobile WebKit may suspend at HAVE_METADATA despite preload=auto. Request
+// one decoded frame on the same element and pause it in the same task, before
+// any trim seek. The presentation gate still owns the actual start.
+export function primePlaybackVideoFrame(video: PlaybackMediaElement & {
+  muted: boolean; paused: boolean; readyState: number;
+}) {
+  if (!video.paused || video.readyState !== 1) return;
+  const muted = video.muted;
+  try {
+    video.muted = true;
+    syncPlaybackMediaElement(video, true);
+    video.pause();
+  } finally {
+    video.muted = muted;
+  }
 }

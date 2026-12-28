@@ -371,3 +371,158 @@
   min-width: 0;
   text-align: end;
 }
+
+/* The cover gives up height before any action does. The large detent keeps
+   the unabridged title, notes and counts in its native scroll container. */
+.living-atlas .mobile-v2__sheet[data-detent="medium"] {
+  display: flex;
+  flex-direction: column;
+}
+
+.living-atlas .mobile-v2__sheet[data-detent="medium"] > :not(.mobile-v2__sheet-cover) {
+  flex: none;
+  min-width: 0;
+}
+
+.living-atlas .mobile-v2__sheet[data-detent="medium"] :is(h2, .mobile-v2__sheet-note) {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.living-atlas .mobile-v2__sheet-heading { min-width: 0; overflow-wrap: anywhere; }
+
+.living-atlas .mobile-v2__sheet[data-detent="medium"] .mobile-v2__sheet-heading span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.living-atlas .mobile-v2__sheet-cover {
+  position: relative;
+  display: grid;
+  align-items: end;
+  min-height: min-content;
+  margin-bottom: 12px;
+  overflow: hidden;
+  border-radius: 15px;
+  background: var(--control-fill);
+}
+
+.living-atlas .mobile-v2__sheet-cover:has(figure) { height: min(25svh, 204px); }
+
+.living-atlas .mobile-v2__sheet-cover .living-atlas__active-media {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  border: 0;
+}
+
+.living-atlas .mobile-v2__sheet-cover .living-atlas__active-media::after {
+  background: linear-gradient(to top, #020b0cf5, #020b0cbb 42px, transparent 90px);
+}
+
+.living-atlas .mobile-v2__sheet-cover figcaption { display: none; }
+.living-atlas .mobile-v2__sheet-cover .living-atlas__active-media-state { padding-bottom: var(--control-height); }
+
+.living-atlas .mobile-v2__sheet-playback {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.living-atlas .mobile-v2__sheet-playback > span {
+  width: 100%;
+  padding: 8px 8px 0;
+  font-size: 12px;
+  text-align: center;
+}
+
+.living-atlas .mobile-v2__sheet-playback:has([role="status"]) { background: var(--atlas-panel); }
+
+.living-atlas .mobile-v2__sheet-playback button {
+  flex: 1 1 50%;
+  min-width: 0;
+  min-height: var(--control-height);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--mobile-control-cluster-gap);
+  color: #edf6f2;
+  font: 550 13px/1.2 var(--archive-sans);
+  border: 0;
+  background: transparent;
+}
+
+.living-atlas .mobile-v2__sheet-playback svg { color: color-mix(in srgb, var(--journey-color) 76%, white); }
+.living-atlas .mobile-v2__sheet-playback button:active:not(:disabled) { background: var(--control-fill-press); }
+.living-atlas .mobile-v2__sheet-playback button:focus-visible { outline-offset: -3px; }
+
+@media (max-height: 680px) {
+  .living-atlas .mobile-v2__sheet[data-detent="medium"] :is(.mobile-v2__stats, .mobile-v2__sheet-note) {
+    display: none;
+  }
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .living-atlas .mobile-v2__sheet[data-detent="medium"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 14px;
+  }
+  .living-atlas .mobile-v2__sheet-handle { grid-column: 1 / -1; }
+  .living-atlas .mobile-v2__sheet[data-detent="medium"] .mobile-v2__sheet-cover {
+    grid-column: 2;
+    grid-row: 2 / 4;
+    align-self: stretch;
+    height: auto;
+    margin-bottom: 0;
+  }
+  .living-atlas .mobile-v2__sheet[data-detent="medium"] .mobile-v2__sheet-heading h2 {
+    -webkit-line-clamp: 1;
+    font-size: 24px;
+  }
+}
+
+/* The globe runs to the lower edge. The swipe row and time controls retain
+   their measured safe area even though their surrounding box has gone. */
+.living-atlas .mobile-v2__chrome::before {
+  inset: -48px -12px calc(-1 * (var(--mobile-dock-inset) + env(safe-area-inset-bottom))) -12px;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(transparent, #020908df 32%, #020908 90%);
+  pointer-events: none;
+  box-shadow: none;
+}
+.living-atlas .mobile-v2__journey-chip {
+  grid-template-columns: minmax(0, 1fr) clamp(42px, 16vw, 80px) 17px;
+  padding-inline: 10px 6px;
+  gap: 5px;
+}
+.living-atlas .mobile-v2__journey-copy {
+  grid-column: 1;
+  grid-row: 1;
+  grid-template-columns: minmax(0, 1fr) 58px;
+  gap: 3px;
+}
+.living-atlas .mobile-v2__journey-copy small {
+  grid-column: 1;
+  font: 500 10px/1.2 var(--archive-sans);
+  letter-spacing: .025em;
+}
+.living-atlas .mobile-v2__journey-copy strong {
+  grid-column: 1 / -1;
+  font: 400 clamp(23px, 7.3vw, 31px)/1.1 var(--archive-serif);
+  letter-spacing: -.025em;
+}
+.living-atlas .mobile-v2__journey-copy > span {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 10px;
+  text-align: start;
+}
+.living-atlas .mobile-v2__timeline { border-top-color: transparent; }

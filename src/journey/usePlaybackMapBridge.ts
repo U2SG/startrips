@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { flightOrigin, openAtMarker, returnToMarker, visibleFrame, type PlaybackMarker } from "./mobilePlaybackFlight";
 import { springElementTo } from "../motion/springElement";
 import { playbackMapBridgeBoundary, resolvePlaybackMapBridge, type PlaybackBridgeRect } from "./playbackMapBridge";
 import type { JourneyPlaybackDirector } from "./useJourneyPlaybackDirector";
@@ -10,9 +11,10 @@ export function usePlaybackMapBridge(input: {
   director: JourneyPlaybackDirector;
   root: RefObject<HTMLDivElement | null>;
   reduceMotion: boolean;
+  locate?: PlaybackMarker;
   commitSpatial: (arrivingFromTravel: boolean) => void;
 }) {
-  const { journey, director, root, reduceMotion, commitSpatial } = input;
+  const { journey, director, root, reduceMotion, commitSpatial, locate } = input;
   const { stepIndex, steps, intentRevision, getIntentRevision, invalidatePresentation, paused } = director;
   const previous = useRef<{ journey: Journey | null; stepIndex: number; intent: number } | null>(null);
   const arrivalLatch = useRef<{ journeyId: string; stepIndex: number; intent: number } | null>(null);
@@ -57,18 +59,56 @@ export function usePlaybackMapBridge(input: {
     };
   }, [invalidatePresentation]);
   const isCurrent = useCallback(() => getIntentRevision() === intentRevision, [getIntentRevision, intentRevision]);
+  const marker = useCallback((index: number) => {
+    const point = journey?.routePoints[index];
+    return journey && point && locate ? locate(journey.id, point.id) : null;
+  }, [journey, locate]);
+  const opening = useRef<HTMLDivElement | null>(null);
+  const seen = useRef<HTMLElement | null>(null);
+  const flight = useRef<Animation | undefined>(undefined);
+  useLayoutEffect(() => {
+    const step = steps[stepIndex];
+    const aperture = opening.current;
+    if (aperture && aperture !== seen.current && locate && step?.kind === "stop" && !paused && isCurrent()) {
+      flight.current = openAtMarker(aperture, marker(step.pointIndex));
+    }
+    seen.current = aperture;
+  });
+  useLayoutEffect(() => () => {
+    flight.current?.cancel();
+    flight.current = undefined;
+  }, [isCurrent, locate, paused, stepIndex]);
+  const frame = useRef<ReturnType<typeof visibleFrame>>(null);
   const recordMedia = useCallback(() => {
+    frame.current = locate ? visibleFrame(root.current) : null;
     mediaRect.current = { stepIndex,
-      rect: root.current?.querySelector('[data-presented-asset] [aria-hidden="false"]')?.getBoundingClientRect() ?? null,
+      rect: frame.current?.rect ?? root.current?.querySelector('[data-presented-asset] [aria-hidden="false"]')?.getBoundingClientRect() ?? null,
     };
-  }, [root, stepIndex]);
+  }, [locate, root, stepIndex]);
   const entrance = useCallback((element: HTMLElement) => {
     if (boundary?.direction !== "map-to-media" || !isCurrent()) return null;
+    if (locate && !paused) {
+      const point = marker(boundary.pointIndex);
+      const from = flightOrigin(point?.getBoundingClientRect() ?? null, element.getBoundingClientRect());
+      if (from) return { ...boundary, spatial: true, from: { transform: from, opacity: 0.2 },
+        to: { transform: "translate3d(0px, 0px, 0px) scale(1)", opacity: 1 } };
+    }
     return resolvePlaybackMapBridge({ boundary,
       place: root.current?.querySelector(".journey-playback__stop")?.getBoundingClientRect() ?? null,
       media: element.getBoundingClientRect(), reduceMotion: reduceMotion || paused,
     });
-  }, [boundary, isCurrent, paused, reduceMotion, root]);
+  }, [boundary, isCurrent, locate, marker, paused, reduceMotion, root]);
+  useLayoutEffect(() => {
+    const previous = frame.current;
+    if (boundary?.direction !== "media-to-map") {
+      if (steps[stepIndex]?.kind !== "media") frame.current = null;
+      return;
+    }
+    frame.current = null;
+    if (!previous || !locate || !root.current || paused || !isCurrent()
+      || mediaRect.current?.stepIndex !== stepIndex - 1) return;
+    return returnToMarker(previous, marker(boundary.pointIndex), root.current);
+  }, [boundary, isCurrent, locate, marker, paused, root, stepIndex, steps]);
   useLayoutEffect(() => {
     let cancelled = false;
     const commit = () => { if (!cancelled && isCurrent()) commitSpatialRef.current(arrivingFromTravel); };
@@ -99,5 +139,5 @@ export function usePlaybackMapBridge(input: {
       element.style.opacity = "";
     };
   }, [arrivingFromTravel, boundary, intentRevision, isCurrent, journey, paused, reduceMotion, root, stepIndex]);
-  return { entrance, isCurrent, recordMedia, boundary, arrivingFromTravel };
+  return { opening, entrance, isCurrent, recordMedia, boundary, arrivingFromTravel };
 }

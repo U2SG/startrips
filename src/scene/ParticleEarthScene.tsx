@@ -37,6 +37,7 @@ import {
   readAudioAtmosphereEnergy,
 } from "../motion/audioAtmosphere";
 import { motionTokens } from "../motion/tokens";
+import { stepSpring, type SpringValue } from "../motion/springElement";
 import {
   cityLabelFacingThreshold,
   loadCityTiers,
@@ -69,6 +70,7 @@ import {
   GEOGRAPHIC_SURFACE_RADIUS,
   ROUTE_ANCHOR_RADIUS,
   routeArcVertexCount,
+  routeFocusZoomForAngularRadius,
   routePointAnchor,
   type RouteArcSamples,
   rotationXForLatitude,
@@ -753,6 +755,33 @@ export function getShortestRotationDelta(current: number, target: number) {
 
 export function nearestEquivalentRotation(current: number, target: number) {
   return current + getShortestRotationDelta(current, target);
+}
+
+const NEARBY_FLIGHT_SPEED = 7.2;
+// A mobile stop reads closer than a fitted Journey (at most 1.72), but
+// stays inside the particle globe's macro band, below detail map prewarm.
+const MOBILE_STOP_ZOOM = 2;
+type PlaybackFlight = { pitch: SpringValue; yaw: SpringValue; zoom: SpringValue };
+
+/** Follow the remaining turn, not a second timer. Keep the camera critically
+ * damped so a long crossing cannot sail past the next media anchor. */
+export function stepPlaybackPointFlight(
+  flight: PlaybackFlight,
+  target: { rotationX: number; rotationY: number; zoom: number },
+  delta: number,
+  speed: number,
+): PlaybackFlight {
+  const frequency = Math.sqrt(motionTokens.spring.stiffness) * speed / NEARBY_FLIGHT_SPEED;
+  const stiffness = frequency * frequency;
+  const pitch = stepSpring(flight.pitch, target.rotationX, delta, stiffness, 2 * frequency);
+  const yaw = stepSpring(flight.yaw, target.rotationY, delta, stiffness, 2 * frequency);
+  // Fit the outstanding arc using the same framing as the Journey, then
+  // descend into the stop as its angular offset shrinks in the closer view.
+  const turn = Math.hypot(pitch.position - target.rotationX, yaw.position - target.rotationY);
+  const wide = routeFocusZoomForAngularRadius(turn);
+  const approach = target.zoom + (wide - target.zoom) * Math.min(1, turn * target.zoom);
+  const zoom = stepSpring(flight.zoom, approach, delta, stiffness, 2 * frequency);
+  return { pitch, yaw, zoom };
 }
 
 export type GlobeFocusIntent = {
@@ -1494,7 +1523,7 @@ interface ParticleEarthSceneProps {
   focusRevision?: number;
   /** Playback may retain the chapter while the viewer owns the camera. */
   focusEnabled?: boolean;
-  focusFlightProfile?: PlaybackTravelChoreography;
+  focusFlightProfile?: PlaybackTravelChoreography | "overview";
   focusColor?: string;
   centerFocusPoint?: boolean;
   onFocusPointActivate?: () => void;
@@ -2279,6 +2308,7 @@ export function ParticleEarthScene({
       rotationX: number;
       rotationY: number;
       zoom: number;
+      flight: PlaybackFlight | null;
       screenX: number;
       screenY: number;
     } | null = null;
@@ -5778,7 +5808,7 @@ export function ParticleEarthScene({
       }
       const snap = reduceMotion ? 1 : 0;
       const flightSpeed = latestFocusFlightProfile.current === "nearby"
-        ? 7.2
+        ? NEARBY_FLIGHT_SPEED
         : latestFocusFlightProfile.current === "long-haul"
           ? 4.4
           : 5.5;
@@ -5805,20 +5835,34 @@ export function ParticleEarthScene({
         && spatialFocusPoint
         && activePointers.size === 0
       ) {
-        interactiveRotationX = interpolate(interactiveRotationX, targetRotationX);
-        interactiveRotationY = interpolate(interactiveRotationY, 0);
-        if (latestFocusFlightProfile.current) {
-          interactiveZoom = interpolate(interactiveZoom, 1);
+        const pointZoom = focusTarget?.zoom ?? 1;
+        if (focusTarget?.flight && !snap) {
+          const flight = stepPlaybackPointFlight(focusTarget.flight, focusTarget, delta, flightSpeed);
+          focusTarget.flight = flight;
+          interactiveRotationX = flight.pitch.position;
+          baseRotationY = flight.yaw.position;
+          interactiveZoom = flight.zoom.position;
+          globe.scale.setScalar(target.scale * interactiveZoom);
+        } else {
+          interactiveRotationX = interpolate(interactiveRotationX, targetRotationX);
+          interactiveRotationY = interpolate(interactiveRotationY, 0);
+          if (latestFocusFlightProfile.current) interactiveZoom = interpolate(interactiveZoom, pointZoom);
         }
         if (
           Math.abs(getShortestRotationDelta(interactiveRotationX, targetRotationX)) < 0.002
           && Math.abs(interactiveRotationY) < 0.002
           && Math.abs(getShortestRotationDelta(baseRotationY, targetBaseRotationY)) < 0.003
-          && (!latestFocusFlightProfile.current || Math.abs(interactiveZoom - 1) < 0.003)
+          && (!latestFocusFlightProfile.current || Math.abs(interactiveZoom - pointZoom) < 0.003)
           && Math.abs(globe.scale.x - target.scale * interactiveZoom) < 0.003
         ) {
           interactiveRotationX = targetRotationX;
           interactiveRotationY = 0;
+          if (focusTarget?.flight) {
+            baseRotationY = targetBaseRotationY;
+            interactiveZoom = pointZoom;
+            globe.scale.setScalar(target.scale * pointZoom);
+            focusTarget.flight = null;
+          }
           recordFocusArrival(
             spatialFocusPoint,
             targetRotationX,
@@ -5890,7 +5934,7 @@ export function ParticleEarthScene({
         }
       }
 
-      if (!cameraHeldByDetail) {
+      if (!cameraHeldByDetail && (!focusTarget?.flight || snap)) {
         globe.scale.setScalar(interpolate(globe.scale.x, target.scale * interactiveZoom));
         baseRotationY = interpolate(baseRotationY, targetBaseRotationY);
       }
@@ -6634,8 +6678,19 @@ export function ParticleEarthScene({
         } else {
           armedArrivalBloom = null;
         }
-        const hadRouteFocus = Boolean(routeFocusFrame);
+        // Home or a plain point can follow a stop without a route overview.
+        // They must not inherit the previous playback magnification.
+        const hadFittedZoom = Boolean(routeFocusFrame) || focusTarget?.zoom === MOBILE_STOP_ZOOM;
+        const mobileStop = currentCompactMobileLayout && intent?.kind === "point"
+          && Boolean(latestFocusFlightProfile.current);
         routeFocusFrame = getSphericalRouteFocus(intent?.route?.points ?? []);
+        // A country-sized itinerary otherwise starts already filling the
+        // phone. Establish the limb of the planet before following the leg.
+        const overview = currentCompactMobileLayout && !reduceMotion && routeFocusFrame
+          && latestFocusFlightProfile.current === "overview";
+        if (overview && routeFocusFrame) {
+          routeFocusFrame = { ...routeFocusFrame, zoom: Math.min(routeFocusFrame.zoom, 0.84) };
+        }
         const point = intent?.point ?? null;
         if (focusOwnsState) {
           manualFocusRevision = null;
@@ -6647,8 +6702,11 @@ export function ParticleEarthScene({
           && latestCenterFocusPoint.current
           && intent
         ) {
-          interactiveRotationY = 0;
-          if (latestFocusFlightProfile.current === "long-haul") {
+          if (mobileStop) {
+            // A user may have panned before resuming follow. Rebase onto the
+            // painted longitude before clearing the manual offset.
+            baseRotationY += interactiveRotationY;
+          } else if (latestFocusFlightProfile.current === "long-haul") {
             interactiveZoom = Math.min(interactiveZoom, 0.78);
           } else if (latestFocusFlightProfile.current === "regional") {
             interactiveZoom = Math.min(interactiveZoom, 0.9);
@@ -6659,16 +6717,17 @@ export function ParticleEarthScene({
         }
         pointFocusSettling = Boolean(intent?.kind === "point");
         routeFocusSettling = Boolean(intent?.kind === "route" && routeFocusFrame);
-        routeFocusZoomResetting = hadRouteFocus && !routeFocusFrame;
+        routeFocusZoomResetting = hadFittedZoom && !routeFocusFrame && !mobileStop;
         applyFocusPoint(point);
         if (intent) {
           sampleFocusViewport(true);
           const target = GLOBE_MODE_CONFIG[currentMode];
+          const zoom = mobileStop ? MOBILE_STOP_ZOOM : routeFocusFrame?.zoom ?? intent.zoom;
           const solved = solveFocusRotationForViewport(
             intent.point,
             rotationXForLatitude(intent.point.lat),
             rotationYForLongitude(intent.point.lon),
-            target.scale * intent.zoom,
+            target.scale * zoom,
             target.x,
             target.y,
           );
@@ -6677,7 +6736,12 @@ export function ParticleEarthScene({
             point: intent.point,
             rotationX: nearestEquivalentRotation(interactiveRotationX, solved.x),
             rotationY: nearestEquivalentRotation(baseRotationY, solved.y),
-            zoom: intent.zoom,
+            zoom,
+            flight: mobileStop ? {
+              pitch: { position: interactiveRotationX, velocity: focusTarget?.flight?.pitch.velocity ?? 0 },
+              yaw: { position: baseRotationY, velocity: focusTarget?.flight?.yaw.velocity ?? 0 },
+              zoom: { position: globe.scale.x / target.scale, velocity: focusTarget?.flight?.zoom.velocity ?? 0 },
+            } : null,
             screenX: sampledFocusCenter.x,
             screenY: sampledFocusCenter.y,
           };
@@ -6695,7 +6759,7 @@ export function ParticleEarthScene({
             host.dataset.focusTargetLon = String(intent.point.lon);
             host.dataset.focusTargetRotationX = String(focusTarget.rotationX);
             host.dataset.focusTargetRotationY = String(focusTarget.rotationY);
-            host.dataset.focusTargetZoom = String(intent.zoom);
+            host.dataset.focusTargetZoom = String(zoom);
             host.dataset.focusTargetScreenX = String(focusTarget.screenX);
             host.dataset.focusTargetScreenY = String(focusTarget.screenY);
             host.dataset.focusFlightStartRotationX = String(interactiveRotationX);

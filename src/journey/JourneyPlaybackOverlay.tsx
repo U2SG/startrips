@@ -21,6 +21,8 @@ import { useAtlasView } from "./atlasView";
 import type { HomeNarrativeContext } from "./homeBasePrelude";
 import { PlaybackMediaStage } from "./PlaybackMediaStage";
 import { playbackSequenceChapterPresentation, type PlaybackSequenceChapterPresentation } from "./playbackSequenceChapter";
+import { useMobileSurfaceHistory } from "./useMobileSurfaceHistory";
+import { lightTravelLeg, returnToMarker, visibleFrame, type PlaybackMarker } from "./mobilePlaybackFlight";
 import { usePlaybackMapBridge } from "./usePlaybackMapBridge";
 import { playbackReadIsReusable, type MediaReadState as MediaRead } from "./mediaReadRefresh";
 import {
@@ -55,7 +57,7 @@ import {
   type PlaybackStep,
 } from "./journeyPlayback";
 import { includePlaybackPrefetchHoldTarget, planPrefetchWindow, prefetchDispatchDecision, readyMsAheadForTempo } from "./playbackPrefetchPlan";
-import { rewindPlaybackMediaElement, syncPlaybackMediaElement } from "./mediaPlaybackSync";
+import { primePlaybackVideoFrame, rewindPlaybackMediaElement, syncPlaybackMediaElement } from "./mediaPlaybackSync";
 import {
   resolveVideoTrim,
   videoTrimEntryAction,
@@ -205,7 +207,11 @@ export function JourneyPlaybackOverlay({
   statusMessage,
   homeNarrativeContext,
   playbackRoute,
+  projectedMarker,
+  fromMobileSheet = false,
 }: {
+  projectedMarker?: PlaybackMarker;
+  fromMobileSheet?: boolean;
   journey: Journey | null;
   playbackRoute?: Pick<JourneyRoute, "points" | "segmentProvenance"> | null;
   onClose: (handoff: { reason: PlaybackReturnReason; position: CommittedPlaybackPosition | null }) => void;
@@ -239,6 +245,10 @@ export function JourneyPlaybackOverlay({
   // #194: the one product-level compact-mobile answer, published as an
   // attribute so journey-playback.css never states a breakpoint of its own.
   const compactMobileLayout = useCompactMobileLayout();
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const audioReactiveReducedMotion = reduceMotion ?? prefersReducedMotion();
+  const locate = compactMobileLayout && cameraFollowing !== false && !audioReactiveReducedMotion
+    ? projectedMarker : undefined;
   // #200 phase D: playback is a viewing capability, so this overlay reads the
   // product mode only for its media reader. In shared mode that is the
   // grant-scoped route; there is no write here to gate.
@@ -297,7 +307,7 @@ export function JourneyPlaybackOverlay({
     return () => window.clearTimeout(timer);
   }, [decodeWaitKey]);
   const statusLine = playbackStatusLine({ statusMessage, holdReason, decodeWaitElapsed });
-  const mapInteractive = playbackMode === "full"
+  const mapInteractive = (playbackMode === "full" || compactMobileLayout)
     && (director.step?.kind === "travel" || director.step?.kind === "stop");
   const mapInteractiveRef = useRef(mapInteractive);
   mapInteractiveRef.current = mapInteractive;
@@ -412,9 +422,17 @@ export function JourneyPlaybackOverlay({
   const requestClose = useCallback(() => {
     const reason: PlaybackReturnReason = director.completed ? "completed" : "exited";
     const position = committedPositionRef.current;
+    const root = overlayRef.current;
+    const beat = director.step;
+    if (fromMobileSheet && locate && root?.parentElement && journey
+      && (beat?.kind === "stop" || beat?.kind === "media")) {
+      const point = journey.routePoints[beat.pointIndex];
+      if (point) returnToMarker(visibleFrame(root), locate(journey.id, point.id), root.parentElement);
+    }
     exit();
     onClose({ reason, position });
-  }, [director.completed, exit, onClose]);
+  }, [director.completed, director.step, exit, fromMobileSheet, journey, locate, onClose]);
+  useMobileSurfaceHistory(compactMobileLayout && fromMobileSheet, "journey-playback", requestClose);
   const [mediaReads, setMediaReads] = useState<Record<string, MediaRead>>(() => {
     if (!journey) return {};
     const now = Date.now();
@@ -641,10 +659,6 @@ export function JourneyPlaybackOverlay({
   const [selectionSummaryOpen, setSelectionSummaryOpen] = useState(false);
   const playbackInputModalityRef = useRef<"pointer" | "keyboard">("pointer");
   const pendingReads = useRef(new Set<string>());
-  // Review P2: the playback overlay is its own focus trap (rendered outside
-  // any dialog that would otherwise manage Tab focus).
-  const overlayRef = useRef<HTMLDivElement>(null);
-
   const soundtrack = useMemo(
     () => journey ? journeySoundtrack(journey) : null,
     [journey],
@@ -652,7 +666,7 @@ export function JourneyPlaybackOverlay({
   const soundtrackRead = soundtrack ? mediaReads[soundtrack.id] : null;
   const soundtrackIdRef = useRef<string | null>(null);
   soundtrackIdRef.current = soundtrack?.id ?? null;
-  const audioReactiveReducedMotion = reduceMotion ?? prefersReducedMotion();
+
 
   const loadMediaRead = useCallback((assetId: string) => {
     // Review P1: the soundtrack's signed read is never replaced while it is
@@ -869,10 +883,15 @@ export function JourneyPlaybackOverlay({
       videoRef.current,
       director.isPlaying && !paused && !presentationPending && videoFallbackAssetId !== asset?.id,
       asset?.mimeType.startsWith("video/") && beatKey
-        ? () => { sendVideoBeat("FAILED", beatKey); }
+        ? (error) => {
+          // Resume in the viewer's gesture if Safari requires permission
+          // for audible playback. Keep this frame and the remaining budget.
+          if (compactMobileLayout && error instanceof DOMException && error.name === "NotAllowedError") pause();
+          else sendVideoBeat("FAILED", beatKey);
+        }
         : undefined,
     );
-  }, [activeVideoBeatKey, director.isPlaying, director.stepIndex, journey, paused, presentationPending, sendVideoBeat, videoElementRevision, videoFallbackAssetId]);
+  }, [activeVideoBeatKey, compactMobileLayout, director.isPlaying, director.stepIndex, journey, pause, paused, presentationPending, sendVideoBeat, videoElementRevision, videoFallbackAssetId]);
 
   // #20: one analyser graph writes a shared mutable energy channel; the light
   // strip and Three.js scene read that channel without React per-frame state.
@@ -921,6 +940,9 @@ export function JourneyPlaybackOverlay({
 
   useEffect(() => () => audioRef.current?.pause(), []);
 
+  // Direct playback from the globe follows one continuous shot. A new beat is not viewer input
+  // and must not flash the controls over each subsequent photo or video.
+  const revealControlsOnStep = compactMobileLayout && fromMobileSheet ? null : director.stepIndex;
   // Playback chrome fades during uninterrupted pointer/touch viewing, but it
   // must never disappear while paused or while a keyboard user owns focus in
   // the dialog. Programmatic initial focus does not pin the chrome forever:
@@ -930,7 +952,7 @@ export function JourneyPlaybackOverlay({
     const focusWithinOverlay = () => Boolean(
       overlayRef.current?.contains(document.activeElement),
     );
-    const mayAutoHide = () => !selectionSummaryOpen && playbackControlsMayAutoHide({
+    const mayAutoHide = () => director.isPlaying && !selectionSummaryOpen && playbackControlsMayAutoHide({
       paused,
       keyboardNavigation: playbackInputModalityRef.current === "keyboard",
       focusWithinOverlay: focusWithinOverlay(),
@@ -964,7 +986,7 @@ export function JourneyPlaybackOverlay({
       window.removeEventListener("touchstart", onPointerActivity);
       window.removeEventListener("keydown", onKeyboardActivity);
     };
-  }, [director.isPlaying, director.stepIndex, paused, selectionSummaryOpen]);
+  }, [director.isPlaying, revealControlsOnStep, paused, selectionSummaryOpen]);
 
   // Review P2: toggle playback from the user gesture so audio.play() runs
   // inside user activation; the soundtrack effect below stays as the
@@ -1045,7 +1067,18 @@ export function JourneyPlaybackOverlay({
   }, [arrivalGate, cameraFlight, cameraFollowing, director.intentRevision, director.step,
     director.stepIndex, journey, onCameraTargetChange, playbackMode, arrivalHolding]);
   const mapBridge = usePlaybackMapBridge({ journey, director, root: overlayRef,
-    reduceMotion: audioReactiveReducedMotion, commitSpatial });
+    reduceMotion: audioReactiveReducedMotion, commitSpatial, locate });
+  const travel = director.step?.kind === "travel" ? director.step : null;
+  const travelStart = travel ? journey?.routePoints[travel.from ?? travel.to - 1]?.id : null;
+  const travelEnd = travel ? journey?.routePoints[travel.to]?.id : null;
+  useEffect(() => {
+    const root = overlayRef.current;
+    if (!locate || !root || !journey || !playbackRoute || !travelStart || !travelEnd || paused || hold) return;
+    // Quick Recap may elide points. Follow the original legs, including vias.
+    const from = playbackRoute.points.findIndex((point) => point.id === travelStart);
+    const to = playbackRoute.points.findIndex((point) => point.id === travelEnd);
+    return lightTravelLeg(root, journey.id, from, to, director.getTimerBudget);
+  }, [director.getTimerBudget, director.intentRevision, hold, journey, locate, paused, playbackRoute, travelEnd, travelStart]);
   const arrivalGateMatchesCurrent = Boolean(arrivalGate && journey && journey.id === arrivalGate.journeyId
     && director.step?.kind === "stop" && director.stepIndex === arrivalGate.stepIndex
     && (director.intentRevision === arrivalGate.intentRevision || arrivalGate.released)
@@ -1079,7 +1112,7 @@ export function JourneyPlaybackOverlay({
     const held = openingHandoffRef.current;
     if (director.step?.kind === "media" && held?.stepIndex === director.stepIndex - 1) return;
     const assetId = director.step?.kind === "stop"
-      ? overlayRef.current?.querySelector<HTMLElement>("[data-opening-asset]")?.dataset.openingAsset
+      ? mapBridge.opening.current?.dataset.openingAsset
       : undefined;
     openingHandoffRef.current = journey && assetId
       ? { journeyId: journey.id, stepIndex: director.stepIndex, assetId }
@@ -1400,6 +1433,7 @@ export function JourneyPlaybackOverlay({
       // Tab ring while letting it hold programmatic focus.
       tabIndex={-1}
       data-map-interactive={mapInteractive ? "true" : "false"}
+      style={{ "--playback-color": journey.lightColor } as React.CSSProperties}
       data-camera-follow={cameraFollowing === false ? "free" : "follow"}
       // #194: Playback follows the one product-level compact-mobile contract
       // instead of a breakpoint of its own; journey-playback.css keys off this.
@@ -1545,6 +1579,7 @@ export function JourneyPlaybackOverlay({
                 {step?.kind === "stop" && chapterOpeningUrl && chapterOpeningAsset ? (
                   <div
                     className="journey-playback__chapter-aperture"
+                    ref={mapBridge.opening}
                     data-opening-asset={chapterOpeningAsset.id}
                     aria-hidden="true"
                   >
@@ -1610,6 +1645,7 @@ export function JourneyPlaybackOverlay({
                       if (beatKey) sendVideoBeat("FAILED", beatKey);
                     }}
                     onLoadedMetadata={(event) => {
+                      if (compactMobileLayout) primePlaybackVideoFrame(event.currentTarget);
                       if (!activeVideoTrim || activeVideoTrim.assetId !== activeMedia.id) return;
                       const snapshot = videoBeatActorRef.current?.getSnapshot() ?? null;
                       if (!activeVideoBeatKey || !playbackVideoBeatEventIsCurrent(snapshot, activeVideoBeatKey)) return;
@@ -1633,7 +1669,10 @@ export function JourneyPlaybackOverlay({
                         director.stepIndex,
                       );
                     }}
-                    onWaiting={() => {
+                    onWaiting={(event) => {
+                      // A paused first-frame request also queues waiting. It
+                      // cannot stall a transport that has not started yet.
+                      if (event.currentTarget.paused) return;
                       if (activeVideoBeatKey) sendVideoBeat("STALLED", activeVideoBeatKey);
                     }}
                     onPlaying={() => recoverVideoPlayback(activeMedia.id)}
@@ -1670,7 +1709,8 @@ export function JourneyPlaybackOverlay({
                         }
                       }
                     }}
-                    onStalled={() => {
+                    onStalled={(event) => {
+                      if (event.currentTarget.paused) return;
                       if (activeVideoBeatKey) sendVideoBeat("STALLED", activeVideoBeatKey);
                     }}
                   />
