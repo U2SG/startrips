@@ -57,7 +57,7 @@ export function playMemorySplat(
   const small = navigator.hardwareConcurrency <= 4
     || !!document.querySelector('.particle-earth-scene[data-quality="low"]');
   const scale = Math.min(window.devicePixelRatio, 2, Math.sqrt((small ? 340000 : 820000) / (vw * vh)));
-  const { cols, rows } = splatGrid(width, height, small ? 256 : 720);
+  const { cols, rows } = splatGrid(width, height, small ? 216 : 480);
   const atlas = gaussianAtlas(element, cols, rows);
   const ctx = surface(vw * scale, vh * scale);
   if (!ctx || !atlas) return;
@@ -69,7 +69,7 @@ export function playMemorySplat(
 
   let seed = 217;
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const bands = small ? 96 : 192;
+  const bands = small ? 96 : 160;
   const orbit = Array.from({ length: bands + 1 }, (_, i) => {
     const pos = i / bands * (memoryRibbon.length - 1);
     const index = Math.min(memoryRibbon.length - 2, Math.floor(pos));
@@ -111,6 +111,7 @@ export function playMemorySplat(
   const fade = aperture?.animate([{ opacity: 0 }, { opacity: 0, offset: 0.73 }, { opacity: 1, offset: 0.94 }, { opacity: 1 }],
     { duration });
   host.appendChild(canvas);
+  const backingStores = [canvas, atlas, weave.canvas];
   let raf = 0;
   const off = onMotionPreferenceChange(cancel);
   const interrupt = ["pointerdown", "keydown", "wheel", "resize", "pagehide", "visibilitychange"];
@@ -121,7 +122,7 @@ export function playMemorySplat(
     fade?.cancel();
     canvas.remove();
     // Release backing stores even if the playback step retains this cancel handle.
-    canvas.width = atlas!.width = weave!.canvas.width = 0;
+    for (const store of backingStores) store.width = 0;
     off();
     for (const name of interrupt) window.removeEventListener(name, cancel, true);
   }
@@ -129,6 +130,10 @@ export function playMemorySplat(
     const t = Math.max(0, (now - start) / duration);
     if (!ctx || !atlas || !weave || !canvas.isConnected || t >= 1) { cancel(); return; }
     const p = arrive ? t : 1 - t;
+    if (p < 0.015 && arrive) {
+      raf = requestAnimationFrame(render);
+      return;
+    }
     const bloom = smooth(0, 0.44, p);
     const settle = smooth(0.41, 0.81, p);
     const unwind = direction === "cover" ? smooth(0.41, 0.67, p) : 1;
@@ -139,7 +144,7 @@ export function playMemorySplat(
     const alpha = smooth(0, 0.17, p) * (1 - smooth(0.72, 0.98, p));
     ctx.clearRect(0, 0, vw, vh);
     // Briefly lower the map exposure as the photograph takes focus.
-    ctx.globalAlpha = 0.44 * alpha;
+    ctx.globalAlpha = (direction === "cover" ? 0.2 : 0.38) * alpha;
     ctx.fillStyle = "#020908";
     ctx.fillRect(0, 0, vw, vh);
     if (!arrive && p > 0.73) {
@@ -149,7 +154,7 @@ export function playMemorySplat(
     // Project the Sculta loft. The centre and the radial cross-section
     // converge on the same contain-fit rectangle as the settled media.
     ctx.globalCompositeOperation = "lighter";
-    for (let j = 1; j >= 0; j--) {
+    for (let j = small || twist < 0.04 ? 0 : 1; j >= 0; j--) {
       const angle = (p - 0.48) * 4 + j * (0.4 + unwind * 0.55);
       const cos = Math.cos(angle), sin = Math.sin(angle);
       ctx.globalAlpha = alpha * (j ? 0.68 * twist : 1);
