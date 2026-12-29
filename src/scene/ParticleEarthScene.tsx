@@ -5703,7 +5703,8 @@ export function ParticleEarthScene({
       coastlineRefinementBuildGuard.invalidate();
       requestedCoastlineCacheKey = null;
       coastlineRefinementState = document.hidden ? "paused" : activeCoastlineRegionKey ? "ready" : "idle";
-      resize();
+      // Quality and its drawing-buffer budget must be observable together.
+      applySceneSize();
       void rebuildLandVisualData(nextQuality);
     };
 

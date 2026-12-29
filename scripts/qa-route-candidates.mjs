@@ -645,6 +645,14 @@ try {
         ? [{ width: 844, height: 390 }, { width: 390, height: 844 }]
         : [{ width: 1024, height: 768 }, { width: 800, height: 700 }, originalViewport]) {
         await ownerPage.setViewportSize(viewport);
+        // A valid layout at the outgoing width cannot certify this viewport.
+        // Let resize listeners and ResizeObserver run before measuring it.
+        await ownerPage.waitForFunction(({ width, height }) => (
+          innerWidth === width && innerHeight === height
+        ), viewport, { timeout: 5_000 });
+        await ownerPage.evaluate(() => new Promise(resolve => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+        }));
         await assertEditorLayout(ownerPage, `${fixture.name}-open-resize-${viewport.width}`);
         for (const [profile, name] of [["walking", "步行"], ["cycling", "骑行"], ["driving", "驾车"]]) {
           const button = modes.getByRole("button", { name, exact: true });
