@@ -750,17 +750,22 @@ export function JourneyPlaybackOverlay({
   // the expanded steps forward from the current index, spending each step's
   // duration as resolved by the director for the active plan and tempo, so a
   // faster tempo naturally prepares more assets over roughly the same seconds
-  // of prepared playback. Deriving it from `stepIndex` alone is what makes a
-  // seek, next or back invalidate the old window without any cancellation.
+  // of prepared playback. A seek, next or back replaces the entire window.
   // Prefetch must share the director's session-frozen topology. Rebuilding from
   // live Home context here would create a second step index space when Home
   // hydration resolves after Playback has already started.
   const segments = director.plan?.segments;
+  // An arrival already shows the first photo. Once decoded, count it as
+  // current so its own duration is available to load the following image.
+  // Never advance over a leading video, note, or an unready photo.
+  const openingId = director.step?.kind === "stop" ? segments?.[director.stepIndex + 1]?.assetId : undefined;
+  const windowStart = openingId && mediaDecodeReadiness(openingId)?.status === "decoded"
+    ? director.stepIndex + 1 : director.stepIndex;
   const prefetchAssetIds = useMemo(() => {
     if (!journey || !segments) return [];
     const prefetchWindow = planPrefetchWindow({
       stepCount: segments.length,
-      stepIndex: director.stepIndex,
+      stepIndex: windowStart,
       budgetMs: readyMsAheadForTempo(director.tempo),
       durationForStep: (index) => segments[index].durationMs,
       assetIdsForStep: (index) => {
@@ -772,7 +777,7 @@ export function JourneyPlaybackOverlay({
     // even when a video precedes it.
     const holdTarget = playbackHoldTargetMedia(journey, director.step);
     return includePlaybackPrefetchHoldTarget(prefetchWindow.assetIds, holdTarget?.id ?? null);
-  }, [director.step, director.stepIndex, director.tempo, journey, segments]);
+  }, [director.step, director.tempo, journey, segments, windowStart]);
   // The window is a plain array; the effects below key off its contents so
   // they do not churn per render.
   const prefetchKey = prefetchAssetIds.join(",");
