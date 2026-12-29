@@ -200,25 +200,12 @@ async function enterDetail(page) {
 }
 
 async function assertEditorLayout(page, name) {
-  // Viewport emulation acknowledges the size before window.resize and the
-  // editor's ResizeObserver have committed placement. Wait for the actual
-  // geometry; retain the same hit-testing and overlap assertions afterwards.
-  await page.waitForFunction(() => {
+  // Keep the evidence and the readiness check on the same layout. A second
+  // evaluation can land between a breakpoint change and ResizeObserver.
+  const sample = await page.waitForFunction((viewport) => {
+    if (viewport && (innerWidth !== viewport.width || innerHeight !== viewport.height)) return false;
     const editor = document.querySelector(".route-candidate-editor");
     if (!editor) return false;
-    const box = editor.getBoundingClientRect();
-    if (box.width < 160 || box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) return false;
-    return [...document.querySelectorAll(
-      ".living-atlas__journey-rail, .living-atlas__active, .living-atlas__home-base-context, .living-atlas__header, .mobile-v2__header, .mobile-v2__chrome, .globe-time-scrubber",
-    )].every((element) => {
-      const style = getComputedStyle(element);
-      const rect = element.getBoundingClientRect();
-      return style.display === "none" || style.visibility === "hidden" || rect.width <= 0
-        || Math.min(box.right, rect.right) - Math.max(box.left, rect.left) <= 0.5
-        || Math.min(box.bottom, rect.bottom) - Math.max(box.top, rect.top) <= 0.5;
-    });
-  }, null, { timeout: 5_000 });
-  const layout = await page.locator(".route-candidate-editor").evaluate((editor) => {
     const rect = (element) => {
       const { left, top, right, bottom, width, height } = element.getBoundingClientRect();
       return { left, top, right, bottom, width, height };
@@ -232,13 +219,17 @@ async function assertEditorLayout(page, name) {
     }).map((element) => ({ name: element.className, ...rect(element) }));
     const overlaps = chrome.filter((other) => Math.min(box.right, other.right) - Math.max(box.left, other.left) > 0.5
       && Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top) > 0.5);
+    if (!chrome.length || overlaps.length || box.width < 160 || box.left < 0 || box.top < 0
+      || box.right > innerWidth || box.bottom > innerHeight) return false;
     const panel = editor.querySelector(".route-candidate-editor__panel");
     return {
       box, chrome, overlaps, viewport: { width: innerWidth, height: innerHeight },
       positioned: editor.dataset.routeEditorPositioned === "true",
       horizontalOverflow: panel ? panel.scrollWidth > panel.clientWidth : false,
     };
-  });
+  }, page.viewportSize(), { timeout: 5_000 });
+  const layout = await sample.jsonValue();
+  await sample.dispose();
   evidence.stages.push({ name, layout });
   assert(layout.positioned, `${name}: route editor placement was not committed`);
   assert(layout.chrome.length > 0, `${name}: real Atlas chrome was absent`);
@@ -645,6 +636,11 @@ try {
         ? [{ width: 844, height: 390 }, { width: 390, height: 844 }]
         : [{ width: 1024, height: 768 }, { width: 800, height: 700 }, originalViewport]) {
         await ownerPage.setViewportSize(viewport);
+        // Wait for the CSS viewport as well as the emulation command. The
+        // editor placement observer runs after the layout calculation.
+        await ownerPage.waitForFunction(({ width, height }) => (
+          document.documentElement.clientWidth === width && document.documentElement.clientHeight === height
+        ), viewport, { timeout: 5_000 });
         await assertEditorLayout(ownerPage, `${fixture.name}-open-resize-${viewport.width}`);
         for (const [profile, name] of [["walking", "步行"], ["cycling", "骑行"], ["driving", "驾车"]]) {
           const button = modes.getByRole("button", { name, exact: true });

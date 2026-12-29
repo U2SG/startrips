@@ -545,3 +545,86 @@
   text-align: start;
 }
 .living-atlas .mobile-v2__timeline { border-top-color: transparent; }
+
+/* The print floats above the dock but never expands its measured safe area. */
+.living-atlas[data-mobile-v2="on"] .mobile-horizon {
+  position: absolute;
+  width: min(100vw, 70svh);
+  height: min(64vw, 31svh);
+  bottom: calc(100% - 22px);
+  right: -12px;
+  pointer-events: none;
+  transition: opacity var(--motion-ui) var(--motion-ease-out);
+}
+.mobile-horizon[data-visible="false"],
+.mobile-horizon[data-developed="false"] .mobile-horizon__frame { opacity: 0; }
+.living-atlas:has([data-earth-dive="detail"], [data-earth-dive="blending"]) .mobile-horizon {
+  visibility: hidden;
+  opacity: 0;
+}
+.mobile-horizon__frame {
+  position: absolute;
+  inset: 0;
+  mask-image: url("../journey/horizon.webp");
+  mask-repeat: no-repeat;
+  mask-size: 100% 100%;
+}
+.mobile-horizon__frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+@media (min-aspect-ratio: 7/10) {
+  .mobile-horizon__frame {
+    mask-image: url("../journey/horizon.webp"), linear-gradient(90deg, transparent, black 35%);
+    mask-composite: intersect;
+  }
+}
+.mobile-horizon button {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: pan-y;
+  right: 16px;
+  bottom: 22px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: #fff8e4;
+  font: 500 13px/1 var(--archive-sans);
+  text-shadow: 0 1px 6px #000;
+}
+.mobile-horizon button span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px;
+  border-radius: 18px;
+  background: #021010bd;
+}
+.earth-photo-flight {
+  position: fixed;
+  z-index: 2147483001;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-horizon { transition: none !important; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-horizon[data-developed="true"] button {
+    animation: horizon-action var(--motion-content) var(--motion-ease-soft) var(--motion-ui) backwards;
+  }
+}
+@keyframes horizon-action { from { opacity: 0; } to { opacity: 1; } }
+body:has(> .journey-story-backdrop.is-mobile-context) .mobile-v2__sheet-layer[aria-hidden="true"] {
+  opacity: 0;
+}
+body:has(> .earth-photo-flight[data-earth-photo="open"]) .journey-story-backdrop.is-mobile-context {
+  backdrop-filter: none;
+  background: transparent;
+}

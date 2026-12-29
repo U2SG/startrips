@@ -9,9 +9,10 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { IconChevronDown, IconUserCircle } from "@tabler/icons-react";
+import { IconArrowNarrowRight, IconChevronDown, IconUserCircle } from "@tabler/icons-react";
 import { StartripsBrandLoader, StartripsJourneyCue, StartripsWordmark } from "../brand/StartripsBrandMark";
 import { StartripsSignatureMoment, useStartripsSignatureMoment } from "../brand/StartripsSignatureMoment";
+import { AtlasNeedle } from "../journey/AtlasNeedle";
 import { useCompactMobileLayout } from "../journey/mobileLayout";
 import { useMobileSurfaceHistory } from "../journey/useMobileSurfaceHistory";
 import { useModalFocus } from "../journey/useModalFocus";
@@ -151,6 +152,14 @@ function LoginV3Scene({ handoff = false, forceReady = false, lightweight = false
   useEffect(() => {
     persistentEarth.setLoginPresentation({ mode: earthMode, reduceMotion });
   }, [earthMode, persistentEarth, reduceMotion]);
+
+  // The login stage also covers session checks. Only a visible sign-in or
+  // chooser owns the instrument, never the outgoing handoff copy.
+  useEffect(() => {
+    if (handoff || lightweight) return;
+    persistentEarth.setLoginSceneVisible(true);
+    return () => persistentEarth.setLoginSceneVisible(false);
+  }, [handoff, lightweight, persistentEarth]);
 
   const classes = [
     "auth-v3-scene",
@@ -1103,12 +1112,14 @@ function AccountEmailChangeLinkPage({
   );
 }
 
+type WorkspaceSurface = "chooser" | "workspace";
+
 function WorkspaceGate({ children, activeOrganizationId, userName, userEmail, onReady, cinematicActive = false }: {
   children: ReactNode;
   activeOrganizationId?: string;
   userName: string;
   userEmail: string;
-  onReady?: () => void;
+  onReady?: (surface: WorkspaceSurface) => void;
   cinematicActive?: boolean;
 }) {
   const [gate, setGate] = useState<GateState>({ kind: "loading" });
@@ -1308,7 +1319,7 @@ function WorkspaceGate({ children, activeOrganizationId, userName, userEmail, on
   }, [dockOpen]);
 
   useEffect(() => {
-    if (gate.kind !== "loading") onReady?.();
+    if (gate.kind !== "loading") onReady?.(gate.kind === "choose-organization" ? "chooser" : "workspace");
   }, [gate.kind, onReady]);
 
   useEffect(() => {
@@ -1445,7 +1456,30 @@ function WorkspaceGate({ children, activeOrganizationId, userName, userEmail, on
   }
   if (gate.kind === "choose-organization") {
     return (
-      <main className="auth-gate"><section className="auth-card"><h1>选择一份图谱</h1><div className="auth-choice-list">{gate.organizations.map((organization) => <button type="button" disabled={pending} key={organization.id} onClick={() => selectOrganization(organization.id)}><strong>{organization.name}</strong><span>进入</span></button>)}</div>{message ? <p className="auth-message">{message}</p> : null}</section></main>
+      <main className="auth-gate auth-gate--chooser">
+        <LoginV3Scene forceReady />
+        <div className="auth-starlight-intro auth-chooser-brand is-ready">
+          <StartripsWordmark size={96} />
+        </div>
+        <section className="auth-chooser" aria-labelledby="auth-chooser-title" aria-busy={pending}>
+          <h1 id="auth-chooser-title">选择一份图谱</h1>
+          <div className="auth-choice-list">
+            {gate.organizations.map((organization) => (
+              <button
+                type="button"
+                disabled={pending}
+                key={organization.id}
+                onClick={() => selectOrganization(organization.id)}
+              >
+                <AtlasNeedle className="auth-choice-bearing" />
+                <strong>{organization.name}</strong>
+                <span>进入<IconArrowNarrowRight size={20} stroke={1.4} aria-hidden="true" /></span>
+              </button>
+            ))}
+          </div>
+          {message ? <p className="auth-message" role="alert">{message}</p> : null}
+        </section>
+      </main>
     );
   }
   if (gate.kind === "create-organization" || gate.kind === "bootstrap") {
@@ -1637,7 +1671,8 @@ export function AuthGateway({ children }: { children: ReactNode }) {
   const [cinematicActive, setCinematicActive] = useState(false);
   const [handoffActive, setHandoffActive] = useState(false);
   const [handoffRefreshPending, setHandoffRefreshPending] = useState(false);
-  const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [workspaceSurface, setWorkspaceSurface] = useState<WorkspaceSurface | null>(null);
+  const workspaceReady = workspaceSurface !== null;
   const [handoffDone, setHandoffDone] = useState(false);
   const reduceMotion = useReducedMotionPreference();
   // An accepted invitation is a once-per-member brand node: the `full` clip
@@ -1680,6 +1715,12 @@ export function AuthGateway({ children }: { children: ReactNode }) {
       persistentEarth.setStage(handoffActive ? "handoff" : "login");
       return;
     }
+    // A signed-in member can still be choosing an Atlas. Keep the same
+    // offset login globe until a workspace actually takes the camera.
+    if (workspaceSurface === "chooser" || (!workspaceSurface && !session.data.session.activeOrganizationId)) {
+      persistentEarth.setStage("login");
+      return;
+    }
     persistentEarth.setStage(handoffActive && !handoffDone ? "handoff" : "atlas");
   }, [
     handoffActive,
@@ -1688,6 +1729,7 @@ export function AuthGateway({ children }: { children: ReactNode }) {
     qaBypass,
     qaLogin,
     qaPhase,
+    workspaceSurface,
     session.data,
     session.isPending,
   ]);
@@ -1705,7 +1747,7 @@ export function AuthGateway({ children }: { children: ReactNode }) {
     // that case restore an interactive Login V3 surface instead of leaving
     // the dissolved handoff card on screen indefinitely.
     setHandoffActive(false);
-    setWorkspaceReady(false);
+    setWorkspaceSurface(null);
     setHandoffDone(false);
   }, [
     handoffActive,
@@ -1775,7 +1817,7 @@ export function AuthGateway({ children }: { children: ReactNode }) {
           onAuthenticated={() => {
             setHandoffActive(true);
             setHandoffRefreshPending(true);
-            setWorkspaceReady(false);
+            setWorkspaceSurface(null);
             setHandoffDone(false);
             void session.refetch().finally(() => setHandoffRefreshPending(false));
           }}
@@ -1791,7 +1833,7 @@ export function AuthGateway({ children }: { children: ReactNode }) {
         key={revision}
         invitationId={invitationId}
         onAccepted={() => {
-          setWorkspaceReady(false);
+          setWorkspaceSurface(null);
           invitationSignature.play();
           setRevision((value) => value + 1);
           void session.refetch();
@@ -1825,7 +1867,7 @@ export function AuthGateway({ children }: { children: ReactNode }) {
           activeOrganizationId={session.data.session.activeOrganizationId ?? undefined}
           userName={session.data.user.name}
           userEmail={session.data.user.email}
-          onReady={() => setWorkspaceReady(true)}
+          onReady={setWorkspaceSurface}
           cinematicActive={cinematicActive}
         >
           {children}

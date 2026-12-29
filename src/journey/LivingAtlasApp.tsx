@@ -82,6 +82,7 @@ import {
   type PreparedQuickRecapPlayback,
 } from "./quickRecapPlayback";
 import { captureCover, type MemoryFrame } from "./memoryFrame";
+import { MobileHorizon, canPreviewCover, releaseHorizon, scatterStoryPhoto } from "./MobileHorizon";
 import type { PlaybackCameraTarget, PlaybackStep } from "./journeyPlayback";
 import type { PlaybackTempo } from "./journeyPlaybackPlan";
 import {
@@ -778,42 +779,32 @@ export function captureUnknownCreateObservationOwnership({
 
 type JourneyCardMediaRead =
   | { status: "idle" | "loading" | "error" }
-  | { status: "ready"; url: string };
+  | { status: "ready"; url: string; preview?: MediaPreviewRead };
 
-function JourneyCardMedia({
-  journey,
-  reduceMotion,
-  readMedia,
-}: {
-  journey: Journey;
-  reduceMotion: boolean;
-  readMedia: AtlasMediaRead;
-}) {
-  // #555: the Atlas card shows the canonical cover only. The Cover Reveal
-  // belongs to Story's Journey cover opening, which owns it end to end.
-  // #14: the card cover is the explicit coverMediaAssetId when set, else the
-  // first visual media by sortOrder, else nothing. The soundtrack never
-  // becomes a cover.
-  const asset = journeyCover(journey);
-  const [read, setRead] = useState<JourneyCardMediaRead>({ status: "idle" });
+function useJourneyCoverRead(asset: ReturnType<typeof journeyCover> | null, readMedia: AtlasMediaRead) {
+  const [read, setRead] = useState<JourneyCardMediaRead & { revision?: string }>({ status: "idle" });
+
+  const revision = useMemo(
+    () => asset ? JSON.stringify([asset.id, asset.contentHash, asset.contentHashVerified, asset.previewState]) : undefined,
+    [asset?.id, asset?.contentHash, asset?.contentHashVerified, asset?.previewState],
+  );
 
   useEffect(() => {
     let cancelled = false;
     let refreshTimer = 0;
     if (!asset) {
-      setRead({ status: "idle" });
-      return () => {
-        cancelled = true;
-      };
+      setRead(previous => previous.status === "idle" ? previous : { status: "idle" });
+      return;
     }
 
     const load = async () => {
-      setRead({ status: "loading" });
+      setRead(previous => previous.status === "ready" && previous.revision === revision
+        ? previous : { status: "loading" });
       try {
         const issuedAt = Date.now();
         const next = await readMedia(asset.id);
         if (cancelled) return;
-        setRead({ status: "ready", url: next.url });
+        setRead({ status: "ready", url: next.url, preview: next.preview, revision });
         // A guest read can be shorter-lived than the old fixed 30 s margin,
         // so the delay is derived from this read's own lifetime.
         refreshTimer = window.setTimeout(
@@ -835,8 +826,38 @@ function JourneyCardMedia({
     // the same cover asset keeps the id and moves the verified stored-byte
     // identity — so a replaced cover is re-read rather than left showing the
     // previous revision's canonical bytes.
-  }, [asset?.id, asset?.contentHash, asset?.contentHashVerified]);
+  }, [revision]);
 
+  const current: JourneyCardMediaRead = read.status === "ready" && read.revision !== revision
+    ? { status: "loading" } : read;
+  return current;
+}
+
+function JourneyCardMedia({
+  journey,
+  reduceMotion,
+  readMedia,
+  provided,
+}: {
+  journey: Journey;
+  reduceMotion: boolean;
+  readMedia: AtlasMediaRead;
+  provided?: ReturnType<typeof useJourneyCoverRead>;
+}) {
+  // #555: the Atlas card shows the canonical cover only. The Cover Reveal
+  // belongs to Story's Journey cover opening, which owns it end to end.
+  // #14: the card cover is the explicit coverMediaAssetId when set, else the
+  // first visual media by sortOrder, else nothing. The soundtrack never
+  // becomes a cover.
+  const asset = journeyCover(journey);
+  // A failed home read gets a fresh attempt on sheet open. A failed full
+  // image belongs to this card only; its preview can still be valid.
+  const shared = provided?.status === "error" ? undefined : provided;
+  const own = useJourneyCoverRead(shared ? null : asset, readMedia);
+  const signed = shared ?? own;
+  const [failedRead, setFailedRead] = useState<JourneyCardMediaRead>();
+  const read: JourneyCardMediaRead = failedRead === signed ? { status: "error" } : signed;
+  const onError = () => setFailedRead(signed);
   if (!asset) return null;
   return (
     <figure className={`living-atlas__active-media is-${read.status}`} data-cover-stop={asset.routePointId ?? ""}>
@@ -851,7 +872,7 @@ function JourneyCardMedia({
           muted
           playsInline
           preload={reduceMotion ? "metadata" : "auto"}
-          onError={() => setRead({ status: "error" })}
+          onError={onError}
         />
       ) : null}
       {read.status === "ready" && !asset.mimeType.startsWith("video/") ? (
@@ -861,7 +882,7 @@ function JourneyCardMedia({
           alt={asset.fileName}
           onLoad={(event) => event.currentTarget.classList.add("is-loaded")}
           loading="eager"
-          onError={() => setRead({ status: "error" })}
+          onError={onError}
         />
       ) : null}
       {read.status !== "ready" ? (
@@ -946,6 +967,11 @@ function RoutePointContextRepresentative({
   );
 }
 
+
+function journeyCoverElement() {
+  return document.querySelector<HTMLElement>(".living-atlas__active-media [data-atlas-cover-id]")
+    ?? document.querySelector<HTMLElement>(".mobile-horizon [data-atlas-cover-id]");
+}
 
 function liveRoutePointMarker(journeyId: string, routePointId: string) {
   if (typeof document === "undefined") return null;
@@ -1218,6 +1244,7 @@ export function LivingAtlasApp({
   const atlasEverydayOpenerRef = useRef<HTMLButtonElement | null>(null);
   const [atlasSemanticZoom, setAtlasSemanticZoom] = useState<GlobeSemanticZoom>("planet");
   const [hasManualAtlasCameraInteraction, setHasManualAtlasCameraInteraction] = useState(false);
+  const [exploringGlobe, setExploringGlobe] = useState(false);
   const [initialHomeCameraIntent, setInitialHomeCameraIntent] = useState<HomeBaseCameraIntent | null>(null);
   const [initialHomeCameraRevision, setInitialHomeCameraRevision] = useState(0);
   const atlasHomeCameraFreshRef = useRef(true);
@@ -1639,7 +1666,9 @@ export function LivingAtlasApp({
   useMobileSurfaceHistory(
     isMobileV2 && storyJourneyId !== null,
     "journey-story",
-    () => closeJourneyStory(null),
+    () => closeJourneyStory(isMobileV2
+      ? document.querySelector<HTMLElement>('.journey-story [data-shared-journey-cover="true"]')
+      : null),
   );
   useMobileSurfaceHistory(
     isMobileV2 && shareTarget !== null,
@@ -2115,12 +2144,13 @@ export function LivingAtlasApp({
   const claimManualAtlasCamera = useCallback(() => {
     atlasHomeCameraFreshRef.current = false;
     setHasManualAtlasCameraInteraction(true);
+    if (isMobileV2) setExploringGlobe(true);
     setInitialHomeCameraIntent(null);
     if (playbackActive) {
       playbackCameraFollowingRef.current = false;
       setPlaybackCameraFollowing(false);
     }
-  }, [playbackActive]);
+  }, [isMobileV2, playbackActive]);
   useEffect(() => {
     if (selectedJourneyIdForHomeCamera !== null || hasManualAtlasCameraInteraction || playbackActive || timeCursor.timelineRevision > 0) {
       atlasHomeCameraFreshRef.current = false;
@@ -2946,6 +2976,14 @@ export function LivingAtlasApp({
     setStoryJourneyId(resolution.journeyId);
   }, [journeys, playbackPendingMode, playbackSession.journeyId, timeCursor.selectJourney]);
   const mobileSheetJourney = journeys.find((journey) => journey.id === mobileSheetJourneyId) ?? null;
+  // A single signed read follows the selected Journey into its sheet. The
+  // globe never prefetches neighbours or asks for a full-size video.
+  const showHorizon = isMobileV2 && view === "planet" && mobileJourney
+    && !exploringGlobe && !routePointContextVisible && !playbackActive && !globePickActive
+    && !timeCursor.playing && timeCursor.scrub === null && (timeCursor.hasExplicitSelection || timeCursor.cursor === 1);
+  const previewJourney = mobileSheetJourney ?? (showHorizon ? mobileJourney : null);
+  const mobileCover = useMemo(() => previewJourney ? journeyCover(previewJourney) : null, [previewJourney]);
+  const mobileRead = useJourneyCoverRead(mobileSheetActive || canPreviewCover(mobileCover) ? mobileCover : null, readMedia);
   const sheetPlaybackPending = !storyJourneyId && playbackPendingMode?.journeyId === mobileSheetJourneyId
     ? playbackPendingMode : null;
   const sheetPlaybackOverBudget = !storyJourneyId && playbackOverBudgetChoiceIsCurrent
@@ -2966,6 +3004,7 @@ export function LivingAtlasApp({
   }
 
   function selectMobileJourney(journeyId: string) {
+    setExploringGlobe(false);
     claimPlaybackReturnIntent();
     clearHomeBaseContext();
     clearRoutePointContext();
@@ -2980,12 +3019,17 @@ export function LivingAtlasApp({
     Boolean(isMobileV2 && view === "planet" && mobileJourney && !routePointContextVisible && !mobileSheetActive && !playbackActive && !globePickActive),
   );
 
+  const stopDeparture = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => stopDeparture.current?.(), []);
+
   function stepMobileJourney(direction: -1 | 1) {
     if (!mobileJourney || journeys.length < 2) return;
     const currentIndex = journeys.findIndex((journey) => journey.id === mobileJourney.id);
     if (currentIndex < 0) return;
     const nextIndex = Math.min(journeys.length - 1, Math.max(0, currentIndex + direction));
     if (nextIndex === currentIndex) return;
+    stopDeparture.current?.();
+    stopDeparture.current = releaseHorizon();
     selectMobileJourney(journeys[nextIndex].id);
   }
 
@@ -3255,16 +3299,16 @@ export function LivingAtlasApp({
           paintSource: true,
         })
       : null;
-    const cover = document.querySelector<HTMLElement>(".living-atlas__active-media [data-atlas-cover-id]");
+    const cover = journeyCoverElement();
     const sourceElement = routePointId === null
       ? cover?.dataset.atlasCoverId === sharedAssetId ? cover : null
       : observationSource;
 
     runSharedElementMorph({
       source: sourceElement,
-      coverFlight: !isMobileV2 && !routePointId && sharedAssetId && presentJourneyCoverOpening
+      coverFlight: !routePointId && sharedAssetId && presentJourneyCoverOpening
         && (mediaPresentation === "classic" || mediaPresentation === "note-overlay")
-        ? { assetId: sharedAssetId, direction: "open" } : undefined,
+        ? { assetId: sharedAssetId, direction: "open", scatter: isMobileV2 ? scatterStoryPhoto : undefined } : undefined,
       name: routePointId
         ? `place-media-${journeyId}-${routePointId}-${sharedAssetId ?? "media"}`
         : `journey-cover-${journeyId}`,
@@ -3388,8 +3432,8 @@ export function LivingAtlasApp({
       // If no live Route Point aperture can be measured, close directly into
       // the semantic context instead of morphing its media into a Journey card.
       source: returnRoutePointId && !observationTarget ? null : returnSource,
-      coverFlight: !isMobileV2 && !returnRoutePointId && returnSource?.dataset.sharedMediaId
-        ? { assetId: returnSource.dataset.sharedMediaId, direction: "return" } : undefined,
+      coverFlight: !returnRoutePointId && returnSource?.dataset.sharedMediaId
+        ? { assetId: returnSource.dataset.sharedMediaId, direction: "return", scatter: isMobileV2 ? scatterStoryPhoto : undefined } : undefined,
       name: observationTarget && journeyId && returnRoutePointId
         ? `place-media-${journeyId}-${returnRoutePointId}-return`
         : `journey-cover-${journeyId ?? "story"}`,
@@ -3407,7 +3451,7 @@ export function LivingAtlasApp({
       },
       resolveTarget: () => {
         if (observationTarget) return observationTarget;
-        const cover = document.querySelector<HTMLElement>(".living-atlas__active-media [data-atlas-cover-id]");
+        const cover = journeyCoverElement();
         return cover && cover.dataset.atlasCoverId === returnSource?.dataset.sharedMediaId ? cover : null;
       },
       isTargetCurrent: observationTarget && journeyId && returnRoutePointId
@@ -4336,6 +4380,18 @@ export function LivingAtlasApp({
             "--journey-gradient": getLightEffectGradient(mobileJourney.lightEffect, mobileJourney.lightColor),
           } as React.CSSProperties}
         >
+          {showHorizon && mobileCover && mobileCover.journeyId === mobileJourney.id && (
+            <MobileHorizon
+              key={mobileCover.id}
+              journey={mobileJourney}
+              asset={mobileCover}
+              read={mobileRead}
+              sheet={mobileSheetActive}
+              story={storyJourneyId !== null}
+              onOpen={() => openJourneyStory(mobileJourney.id, null, true)}
+              onStep={stepMobileJourney}
+            />
+          )}
           {timeCursor.scrub !== null ? (
             <div className="mobile-v2__scrub-bubble" aria-live="polite">
               <strong>{formatCursorDate(timeCursor.cursor, timeCursor.timeDomain)}</strong>
@@ -4404,6 +4460,7 @@ export function LivingAtlasApp({
             <div className="mobile-v2__sheet-cover">
               <JourneyCardMedia
                 journey={mobileSheetJourney}
+                provided={mobileRead}
                 reduceMotion={reduceMotion}
                 readMedia={readMedia}
               />

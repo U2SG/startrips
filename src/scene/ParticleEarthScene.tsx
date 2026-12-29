@@ -174,6 +174,7 @@ import {
   updateGeoProjectionFrame,
   type GeoProjectionFrame,
 } from "./projection";
+import { bindEarthGrains, projectEarthGrains } from "./earthGrains";
 import type { ParticleAnchorFrame } from "./detailedEarthModel";
 import { QUALITY_PROFILE, resolveRenderBudget, type ResolvedRenderBudget } from "./renderBudget";
 import {
@@ -1926,6 +1927,7 @@ export function ParticleEarthScene({
     let lastTime = performance.now();
     let currentMode = latestMode.current;
     let currentQuality = latestQuality.current;
+    let requestedQuality = currentQuality;
     let currentCompactMobileLayout = latestCompactMobileLayout.current;
     let currentLabelLegibility: EarthLabelLegibility | undefined;
     let labelMeasure: CanvasRenderingContext2D | null = null;
@@ -2026,6 +2028,12 @@ export function ParticleEarthScene({
     renderer.setClearColor(new Color(0x020807), 0);
     renderer.domElement.dataset.threeScene = "particle-earth";
     host.dataset.quality = currentQuality;
+    // #237: these layer radii describe the projection, not the camera pose.
+    host.dataset.cityLabelAnchorRadius = ROUTE_ANCHOR_RADIUS.toFixed(3);
+    host.dataset.geographicSurfaceRadius = GLOBE_SURFACE_RADIUS.toFixed(3);
+    host.dataset.focusSignalRadius = GLOBE_SURFACE_RADIUS.toFixed(3);
+    host.dataset.coastlineSemanticRadius = GEOGRAPHIC_SURFACE_RADIUS.toFixed(3);
+    host.dataset.projectionSpace = "single";
     host.appendChild(renderer.domElement);
     const routeVectorLayer = document.createElementNS(
       "http://www.w3.org/2000/svg",
@@ -2969,9 +2977,9 @@ export function ParticleEarthScene({
       if (!isSphericalPointVisible(routeCameraPosition, routeLocalPoint)) return false;
       return isLocalPointInsideClipViewport(geoFrame.clip.elements, x, y, z);
     };
-    // Slots 10..13 carry the active card's bounds so a still globe still
+    // Slots 9..12 carry the active card's bounds so a still globe still
     // redraws the connector when the card moves or the layout changes.
-    const lastRouteProjectionState = new Float64Array(14).fill(Number.NaN);
+    const lastRouteProjectionState = new Float64Array(13).fill(Number.NaN);
     let routeProjectionRevision = 0;
     let renderedRouteProjectionRevision = -1;
     const journeyConnectorPath = document.createElementNS(
@@ -3027,6 +3035,8 @@ export function ParticleEarthScene({
         routeLabelSafeArea.left = Math.max(routeLabelSafeArea.left, parseFloat(padding.paddingLeft));
         routeLabelSafeArea.right = Math.min(routeLabelSafeArea.right, hostBounds.width - parseFloat(padding.paddingRight));
       }
+      host.dataset.journeyRouteLabelSafeRight = routeLabelSafeArea.right.toFixed(1);
+      host.dataset.journeyRouteLabelSafeBottom = routeLabelSafeArea.bottom.toFixed(1);
     };
 
     const applyTemporalProgress = (
@@ -3567,6 +3577,8 @@ export function ParticleEarthScene({
     // Reading the card's box is a layout read, so it is sampled at 10 Hz while
     // the globe is still and refreshed immediately whenever projection changes.
     const sampleJourneyConnectorCard = (force: boolean) => {
+      // The compact Atlas never mounts the desktop card.
+      if (currentCompactMobileLayout) return;
       const now = performance.now();
       if (!force && now - journeyConnectorSampledAt < 100) return;
       journeyConnectorSampledAt = now;
@@ -3624,6 +3636,7 @@ export function ParticleEarthScene({
           });
         }
       }
+      if (!path && journeyConnectorPath.style.display === "none") return;
       journeyConnectorPath.setAttribute("d", path);
       if (path) {
         journeyConnectorPath.style.removeProperty("display");
@@ -3670,6 +3683,11 @@ export function ParticleEarthScene({
     // For a given legibility setting, widths depend on the two label roles.
     // Read each combination once, never between every two SVG label writes.
     const strokeWidths = new Map<string, { marker: number; leader: number }>();
+    // Rewriting equal SVG attributes can invalidate glyph layout even when the
+    // camera moved by less than the precision of the projected coordinates.
+    const writeProjectedAttribute = (element: SVGElement, name: string, value: string) => {
+      if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+    };
     const updateRouteVectorLayer = () => {
       if (routeVectorOpacity <= 0.01) {
         if (!exposure.hidden) exposure.hidden = true;
@@ -3688,7 +3706,6 @@ export function ParticleEarthScene({
         targetSize.x,
         targetSize.y,
         camera.aspect,
-        window.innerWidth,
         cardRect ? 1 : 0,
         cardRect?.left ?? 0,
         cardRect?.top ?? 0,
@@ -3817,9 +3834,9 @@ export function ParticleEarthScene({
             if (label) label.element.style.display = "none";
             return;
           }
-          element.style.removeProperty("display");
-          element.setAttribute("cx", routeProjectedPoint.x.toFixed(1));
-          element.setAttribute("cy", routeProjectedPoint.y.toFixed(1));
+          if (element.style.display) element.style.removeProperty("display");
+          writeProjectedAttribute(element, "cx", routeProjectedPoint.x.toFixed(1));
+          writeProjectedAttribute(element, "cy", routeProjectedPoint.y.toFixed(1));
           projectedMarkers.set(routePointIndex, {
             x: routeProjectedPoint.x,
             y: routeProjectedPoint.y,
@@ -3974,22 +3991,21 @@ export function ParticleEarthScene({
             const elbowY = y + placement.vertical * 10;
             const leaderEndX = placement.textX - placement.horizontal * 5;
             const leaderEndY = placement.textY - 4;
-            label.leader.setAttribute(
+            writeProjectedAttribute(
+              label.leader,
               "d",
               `M${leaderStartX.toFixed(1)} ${leaderStartY.toFixed(1)}`
                 + `L${elbowX.toFixed(1)} ${elbowY.toFixed(1)}`
                 + `L${leaderEndX.toFixed(1)} ${leaderEndY.toFixed(1)}`,
             );
-            label.text.setAttribute("x", placement.textX.toFixed(1));
-            label.text.setAttribute("y", placement.textY.toFixed(1));
-            label.text.setAttribute(
-              "text-anchor",
-              placement.horizontal > 0 ? "start" : "end",
-            );
-            label.hitTarget.setAttribute("x", placement.hitBox.left.toFixed(1));
-            label.hitTarget.setAttribute("y", placement.hitBox.top.toFixed(1));
-            label.hitTarget.setAttribute("width", (placement.hitBox.right - placement.hitBox.left).toFixed(1));
-            label.hitTarget.setAttribute("height", (placement.hitBox.bottom - placement.hitBox.top).toFixed(1));
+            writeProjectedAttribute(label.text, "x", placement.textX.toFixed(1));
+            writeProjectedAttribute(label.text, "y", placement.textY.toFixed(1));
+            writeProjectedAttribute(label.text, "text-anchor", placement.horizontal > 0 ? "start" : "end");
+            const hit = placement.hitBox;
+            writeProjectedAttribute(label.hitTarget, "x", hit.left.toFixed(1));
+            writeProjectedAttribute(label.hitTarget, "y", hit.top.toFixed(1));
+            writeProjectedAttribute(label.hitTarget, "width", (hit.right - hit.left).toFixed(1));
+            writeProjectedAttribute(label.hitTarget, "height", (hit.bottom - hit.top).toFixed(1));
             if (label.element.style.display) label.element.style.removeProperty("display");
             labelCandidates.delete(label.pointIndex);
             labelBoxes.push(placement.box);
@@ -4024,27 +4040,16 @@ export function ParticleEarthScene({
           }
         }
         if (start && end) {
-          entry.fadeGradient.setAttribute("x1", start.x.toFixed(1));
-          entry.fadeGradient.setAttribute("y1", start.y.toFixed(1));
-          entry.fadeGradient.setAttribute("x2", end.x.toFixed(1));
-          entry.fadeGradient.setAttribute("y2", end.y.toFixed(1));
+          writeProjectedAttribute(entry.fadeGradient, "x1", start.x.toFixed(1));
+          writeProjectedAttribute(entry.fadeGradient, "y1", start.y.toFixed(1));
+          writeProjectedAttribute(entry.fadeGradient, "x2", end.x.toFixed(1));
+          writeProjectedAttribute(entry.fadeGradient, "y2", end.y.toFixed(1));
         }
       });
       // #193 QA instrumentation: the endpoint read-back guard.
       host.dataset.routeEndpointMaxErrorPx = routeEndpointMaxErrorPx.toFixed(3);
-      host.dataset.cityLabelAnchorRadius = ROUTE_ANCHOR_RADIUS.toFixed(3);
-      host.dataset.geographicSurfaceRadius = GLOBE_SURFACE_RADIUS.toFixed(3);
-      host.dataset.focusSignalRadius = GLOBE_SURFACE_RADIUS.toFixed(3);
-      // #237: the coastline is the layer a viewer READS as the map, so it
-      // publishes its own semantic radius next to the surface's. The two being
-      // equal is the invariant; a regression that puts a map layer back on a
-      // shell of its own shows up here before anyone has to look at a globe.
-      host.dataset.coastlineSemanticRadius = GEOGRAPHIC_SURFACE_RADIUS.toFixed(3);
-      host.dataset.projectionSpace = "single";
       publishCoastlineAnchor();
       host.dataset.journeyRouteVisibleLabelCount = String(visibleLabelCount);
-      host.dataset.journeyRouteLabelSafeRight = routeLabelSafeArea.right.toFixed(1);
-      host.dataset.journeyRouteLabelSafeBottom = routeLabelSafeArea.bottom.toFixed(1);
 
       if (cityTierData) {
         // Containment-aware zoom: national/provincial capitals while distant,
@@ -5047,6 +5052,7 @@ export function ParticleEarthScene({
     syncParticleDimming(latestJourneyRoutes.current, latestActiveJourneyRouteId.current);
     syncVisitedImprint(latestJourneyRoutes.current);
     let particleGeometry: BufferGeometry | null = null;
+    let geometryInstalledAt = 0;
     let particles: Points | null = null;
     let landVisualReady = false;
     let baseCoastlineSourceAvailable = false;
@@ -5564,7 +5570,16 @@ export function ParticleEarthScene({
       targetAttribute.needsUpdate = true;
     };
 
+    // ResizeObserver runs after animation callbacks. Resizing the WebGL
+    // drawing buffer there erases the frame before the browser presents it.
+    // Coalesce observer and window events, then resize and draw in one turn.
+    let sizePending = false;
     const resize = () => {
+      sizePending = true;
+      wakeRenderLoop();
+    };
+    const applySceneSize = () => {
+      sizePending = false;
       const bounds = host.getBoundingClientRect();
       targetSize.set(Math.max(1, bounds.width), Math.max(1, bounds.height));
       applyRendererBudget();
@@ -5613,6 +5628,7 @@ export function ParticleEarthScene({
 
       const nextParticleGeometry = createPositionGeometry(particlePositions, createBurstTargets(particlePositions));
       nextParticleGeometry.computeBoundingSphere();
+      geometryInstalledAt = sceneFrameRevision;
       if (particles) {
         const previousGeometry = particleGeometry;
         particles.geometry = nextParticleGeometry;
@@ -5679,7 +5695,6 @@ export function ParticleEarthScene({
     };
 
     const applyQuality = (nextQuality: keyof typeof QUALITY_PROFILE) => {
-      if (currentQuality === nextQuality && landVisualReady) return;
       currentQuality = nextQuality;
       host.dataset.quality = nextQuality;
       refinementBuildGuard.invalidate();
@@ -5688,14 +5703,14 @@ export function ParticleEarthScene({
       coastlineRefinementBuildGuard.invalidate();
       requestedCoastlineCacheKey = null;
       coastlineRefinementState = document.hidden ? "paused" : activeCoastlineRegionKey ? "ready" : "idle";
-      resize();
+      sizePending = true;
       void rebuildLandVisualData(nextQuality);
     };
 
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(host);
     window.addEventListener("resize", resize);
-    resize();
+    applySceneSize();
 
     const updateParticleLodDebug = () => {
       const refinementCount = activeRefinementLayer
@@ -5784,6 +5799,10 @@ export function ParticleEarthScene({
     const render = (now: number) => {
       animationFrame = 0;
       if (disposed) return;
+      // Changing the drawing buffer clears it. Commit quality, DPR and the
+      // new frame together, including when a covered scene resumes.
+      if (currentQuality !== requestedQuality) applyQuality(requestedQuality);
+      if (sizePending) applySceneSize();
       // Read the viewport before mutating route text and paths. Both Home
       // and the focus signal share this canvas origin for the entire frame.
       if (routeVectorOpacity > 0.01) sampleJourneyConnectorCard(false);
@@ -6690,6 +6709,18 @@ export function ParticleEarthScene({
     applyJourneyRoutes(latestJourneyRoutes.current);
     updateRenderLoopVisibility();
 
+    const unbindGrains = bindEarthGrains(host, (count) => {
+      // Read the last painted projection only. Quality swaps replace the
+      // geometry asynchronously, potentially between two animation frames.
+      if (!currentCompactMobileLayout || currentMode !== "focusPoint" || !baseCoastlineSourceAvailable
+        || !particleGeometry || sceneFrameRevision <= geometryInstalledAt || latestCameraHold.current
+        || currentVisibilityHint.earthDiveOverlapActive || currentVisibilityHint.opaqueMediaCover
+        || particleMaterial.uniforms.uOpacity.value <= 0.01) return;
+      return projectEarthGrains(count, particleGeometry.getAttribute("position").array, geoFrame,
+        renderer.domElement.getBoundingClientRect(), window.innerWidth, window.innerHeight,
+        particleGeometry.getAttribute("targetPosition").array, particleMaterial.uniforms.uMorph.value) ?? new Float32Array();
+    });
+
     const onWebGlContextLost = (event: Event) => {
       event.preventDefault();
       host.dataset.particleEarthBackend = "lost";
@@ -6700,6 +6731,7 @@ export function ParticleEarthScene({
     const dispose = () => {
       if (disposed) return;
       disposed = true;
+      unbindGrains();
       armedArrivalBloom = null;
       releaseArrivalBloom();
       refinementBuildGuard.dispose();
@@ -6768,7 +6800,8 @@ export function ParticleEarthScene({
         wakeRenderLoop();
       },
       setQuality(nextQuality: keyof typeof QUALITY_PROFILE) {
-        applyQuality(nextQuality);
+        requestedQuality = nextQuality;
+        if (currentQuality !== requestedQuality) wakeRenderLoop();
       },
       setMode(nextMode: GlobeMode) {
         currentMode = nextMode;
@@ -6911,6 +6944,13 @@ export function ParticleEarthScene({
       setCompactMobileLayout(compact: boolean) {
         if (currentCompactMobileLayout === compact) return;
         currentCompactMobileLayout = compact;
+        journeyConnectorSampledAt = Number.NEGATIVE_INFINITY;
+        if (compact) {
+          journeyConnectorCard = null;
+          journeyConnectorCardRect = null;
+          coverStop = undefined;
+          portraitTip = undefined;
+        }
         updateRouteLabelSafeArea();
         // An orientation flip can cross the shared query without changing the
         // canvas size, so the projection cache has to be invalidated by hand or

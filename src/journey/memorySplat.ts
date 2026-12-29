@@ -12,10 +12,10 @@ export function splatGrid(width: number, height: number, limit: number) {
   return { cols, rows: Math.min(128, Math.max(1, Math.floor(limit / cols))) };
 }
 
-const tile = 16;
+export const tile = 16;
 // Stamp a Gaussian alpha kernel over nearest-neighbour cells. Neither this
 // atlas nor its output is read back, including for cross-origin media.
-function gaussianAtlas(source: MemorySurface, cols: number, rows: number) {
+export function gaussianAtlas(source: MemorySurface, cols: number, rows: number, group = 1) {
   const pixels = surface(cols, rows);
   const kernel = surface(tile, tile);
   const atlas = surface(cols * tile, rows * tile);
@@ -26,10 +26,22 @@ function gaussianAtlas(source: MemorySurface, cols: number, rows: number) {
   for (let i = 0; i <= 8; i++) gradient.addColorStop(i / 8, `rgba(255,255,255,${i === 8 ? 0 : Math.exp(-5 * (i / 8) ** 2)})`);
   kernel.fillStyle = gradient;
   kernel.fillRect(0, 0, tile, tile);
+  // A grouped stamp lets the mobile flight draw a constellation in one
+  // submission. Vary the pinholes inside their own colour cells.
+  const stamp = group === 1 ? kernel : surface(tile * group, tile * group);
+  if (!stamp) return;
+  if (group > 1) {
+    for (let i = 0; i < group * group; i++) {
+      const x = (i % group + .5) * tile + Math.sin(i * 19.3) * 3;
+      const y = (Math.floor(i / group) + .5) * tile + Math.cos(i * 7.2) * 3;
+      const size = tile * (.79 + .28 * Math.cos(i * 4.3));
+      stamp.drawImage(kernel.canvas, x - size / 2, y - size / 2, size, size);
+    }
+  }
   atlas.imageSmoothingEnabled = false;
   atlas.drawImage(pixels.canvas, 0, 0, atlas.canvas.width, atlas.canvas.height);
   atlas.globalCompositeOperation = "destination-in";
-  atlas.fillStyle = atlas.createPattern(kernel.canvas, "repeat")!;
+  atlas.fillStyle = atlas.createPattern(stamp.canvas, "repeat")!;
   atlas.fillRect(0, 0, atlas.canvas.width, atlas.canvas.height);
   return atlas.canvas;
 }

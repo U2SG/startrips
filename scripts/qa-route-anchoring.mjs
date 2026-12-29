@@ -668,6 +668,10 @@ async function runRouteOpticsCase({ dpr, viewport, reducedMotion = false, mobile
     await opticsPage.goto(url.toString(), { waitUntil: "domcontentloaded" });
     await opticsPage.locator('[data-scene-ready="true"]').waitFor({ timeout: 30_000 });
     await opticsPage.waitForFunction((identifier) => document.querySelectorAll(`[data-journey-route="${identifier}"] .particle-earth-route__point`).length >= 6, routeId);
+    // The first wheel event takes camera ownership even when the requested
+    // zoom is unchanged. Let the fixture finish its flight to the route first.
+    await opticsPage.locator('.particle-earth-scene[data-route-focus-phase="settled"]')
+      .waitFor({ timeout: 30_000 });
     await setZoom(opticsPage, 1);
     await waitForRenderedFrame(opticsPage);
     const browse1 = await measureRouteOptics(opticsPage, routeId);

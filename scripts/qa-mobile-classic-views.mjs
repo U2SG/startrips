@@ -135,7 +135,9 @@ try {
       true, `${view}: ${exit} lost focus after the immersive entry collapsed`);
       assert.equal(await current.getAttribute("data-shared-media-id"), asset);
     }
-    await page.screenshot({ path: `${output}/${view}.png` });
+    // CI image capture may outlast the action timeout under software WebGL.
+    // The focus, asset and paint checks above keep their original deadlines.
+    await page.screenshot({ path: `${output}/${view}.png`, timeout: 20_000 });
     results.push({ view, ...geometry, fullscreenReturnFocus: true });
     await cycleClassicView();
   }

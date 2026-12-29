@@ -29,6 +29,7 @@
     transform-origin: 0 72.727%;
     transform: translateY(-72.727%) rotate(-26deg);
     background: linear-gradient(90deg, #fff4c1, #efbd75 24%, #a2e6d6 67%, transparent);
+    transition: opacity var(--motion-content) var(--motion-ease-soft);
     mask: url("../scene/journey-exposure.webp") center / contain no-repeat;
   }
   .auth-gate .auth-card--login-v3 {
@@ -164,6 +165,67 @@
 @media (max-height: 540px) {
   .auth-starlight-intro { display: none; }
   .auth-v3-brand > .startrips-wordmark { height: 26px; }
+}
+/* The chooser uses one wordmark. In portrait it moves above the globe. */
+@media (max-width: 760px), (max-height: 540px) {
+  .auth-gate--chooser .auth-chooser-brand {
+    position: absolute;
+    display: block;
+    top: max(20px, env(safe-area-inset-top));
+    left: max(22px, env(safe-area-inset-left));
+    padding: 0;
+  }
+  .auth-chooser-brand > .startrips-wordmark { height: clamp(24px, 4.5svh, 34px); }
+}
+@media (max-width: 760px) {
+  .auth-gate.auth-gate--chooser {
+    padding-inline: max(24px, env(safe-area-inset-left)) max(24px, env(safe-area-inset-right));
+    padding-bottom: max(8svh, calc(env(safe-area-inset-bottom) + 24px));
+  }
+  .auth-chooser {
+    width: 100%;
+    max-height: 37svh;
+    min-height: min(27svh, 248px);
+  }
+  .auth-chooser h1 {
+    margin-bottom: clamp(16px, 3.4svh, 28px);
+    font-size: clamp(30px, 8.4vw, 38px);
+  }
+  .auth-choice-list button { min-height: 68px; padding-block: 14px; }
+  .persistent-earth-host[data-stage="login"]:has(+ .persistent-earth-content .auth-chooser) .persistent-earth-host__viewport {
+    /* Keep the north-west sight inside a narrow portrait crop. */
+    height: min(65svh, 116vw);
+    top: calc(34svh - min(32.5svh, 58vw));
+  }
+}
+@media (min-width: 761px) and (max-width: 1020px) {
+  .auth-gate.auth-gate--chooser { grid-template-columns: minmax(0, 1fr) 42vw; }
+  .persistent-earth-host[data-stage="login"]:has(+ .persistent-earth-content .auth-chooser) .persistent-earth-host__viewport {
+    min-width: 0;
+    width: 62vw;
+    left: -5vw;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .auth-gate.auth-gate--chooser:has(.auth-v3-scene) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44vw;
+    align-items: center;
+    padding-inline: max(24px, env(safe-area-inset-left)) max(24px, env(safe-area-inset-right));
+    padding-block: 20px;
+  }
+  .auth-gate.auth-gate--chooser .auth-chooser {
+    min-height: 0;
+    max-height: 74svh;
+  }
+  .auth-gate.auth-gate--chooser .auth-chooser h1 { font-size: clamp(24px, 4vw, 33px); margin-bottom: 20px; }
+  .persistent-earth-host[data-stage="login"]:has(+ .persistent-earth-content .auth-chooser) .persistent-earth-host__viewport {
+    top: 8vh;
+    left: -6vw;
+    width: 62vw;
+    height: 90vh;
+    min-width: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .auth-primary { transition: none; }
@@ -308,4 +370,38 @@
   color: var(--startrips-muted);
   font-size: 13px;
   line-height: 1.8;
+}
+
+/* Sculta's 87 mm sphere projects to 75.64% of the 236 mm camera gate.
+   Place that silhouette on the persistent viewport's particleSphere pose. */
+.atlas-instrument {
+  position: absolute;
+  top: 48.924%;
+  left: 50%;
+  height: 94.67%;
+  aspect-ratio: 1;
+  translate: -48.58% -50%;
+  pointer-events: none;
+  background: url("../scene/instrument.webp") center / contain no-repeat;
+}
+.atlas-instrument video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  mask-image: radial-gradient(closest-side, black 84%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .atlas-instrument {
+    transition: opacity var(--motion-content) var(--motion-ease-soft),
+                transform var(--motion-content) var(--motion-ease-soft);
+  }
+  .persistent-earth-host:not([data-stage="login"]) .atlas-instrument {
+    opacity: 0;
+    transform: perspective(900px) translateZ(160px) rotateZ(-4deg);
+  }
+  .persistent-earth-shell:has(.atlas-instrument video.is-playing) .auth-starlight-intro > .startrips-wordmark::before {
+    opacity: 0;
+  }
 }

@@ -1,9 +1,10 @@
 import { Vector3 } from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   cityCandidateScore,
   cityLabelFacingThreshold,
   createCityCandidateWindow,
+  loadCityTiers,
   parseCityList,
   resolveCityDisplayName,
   selectCityCandidates,
@@ -13,6 +14,23 @@ import { latLonToVector3, ROUTE_ANCHOR_RADIUS } from "./geo";
 import { isSphericalPointVisible } from "./projection";
 
 describe("parseCityList", () => {
+  it("shares one complete, ordered tier across concurrent requests while yielding", async () => {
+    const rows = Array.from({ length: 6400 }, (_, i) =>
+      ({ n: String(i), la: i % 80, lo: 45, p: 20000 - i, r: 2 }));
+    rows[3072].la = 150;
+    const fetchTier = vi.fn(async () => ({ ok: true, json: async () => ({ cities: rows }) }));
+    vi.stubGlobal("fetch", fetchTier);
+    try {
+      const first = loadCityTiers("/test/regional.json");
+      expect(loadCityTiers("/test/regional.json")).toBe(first);
+      const { cities } = await first;
+      expect(cities.map(city => city.name)).toEqual(rows.filter(row => row.la <= 90).map(row => row.n));
+      expect(fetchTier).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("parses the compact GeoNames build with unit directions and ranks", () => {
     const cities = parseCityList({
       cities: [
