@@ -39,12 +39,43 @@ function smooth(a: number, b: number, value: number) {
   return t * t * (3 - 2 * t);
 }
 
+function onInterrupt(cancel: () => void) {
+  const off = onMotionPreferenceChange(cancel);
+  const events = ["pointerdown", "keydown", "wheel", "resize", "pagehide", "visibilitychange"];
+  for (const name of events) window.addEventListener(name, cancel, true);
+  return () => {
+    off();
+    for (const name of events) window.removeEventListener(name, cancel, true);
+  };
+}
+
 // Travel along a folded band between the projected route and the picture.
 // Each sample has a fixed colour and depth in both directions.
 export function playMemorySplat(
   host: HTMLElement, frame: MemoryFrame, direction: Direction, anchor?: Anchor, aperture?: HTMLElement,
-) {
+): { cancel: () => void } | undefined {
   const { rect, element } = frame;
+  // The director has decoded the URL, but a freshly mounted <img> can
+  // publish its own pixels a task later. Never hold the clock or flash a
+  // fallback transform. A delayed load simply keeps the static picture.
+  if (element instanceof HTMLImageElement && !element.complete && aperture) {
+    let flight: ReturnType<typeof playMemorySplat>;
+    const deadline = performance.now() + motionTokens.tiers.instant;
+    const off = onInterrupt(cancel);
+    function cancel() {
+      element.removeEventListener("load", ready);
+      off();
+      flight?.cancel();
+    }
+    function ready() {
+      off();
+      if (aperture?.isConnected && performance.now() <= deadline) {
+        flight = playMemorySplat(host, frame, direction, anchor, aperture);
+      }
+    }
+    element.addEventListener("load", ready, { once: true });
+    return { cancel };
+  }
   const [w, h] = dimensions(element);
   if (!w || !h || !rect.width || !rect.height || document.hidden || prefersReducedMotion()) return;
   const vw = window.innerWidth, vh = window.innerHeight;
@@ -121,9 +152,7 @@ export function playMemorySplat(
   host.appendChild(canvas);
   const backingStores = [canvas, atlas, weave.canvas];
   let raf = 0;
-  const off = onMotionPreferenceChange(cancel);
-  const interrupt = ["pointerdown", "keydown", "wheel", "resize", "pagehide", "visibilitychange"];
-  for (const name of interrupt) window.addEventListener(name, cancel, true);
+  const off = onInterrupt(cancel);
   function cancel() {
     if (!canvas.width) return;
     cancelAnimationFrame(raf);
@@ -132,7 +161,6 @@ export function playMemorySplat(
     // Release backing stores even if the playback step retains this cancel handle.
     for (const store of backingStores) store.width = 0;
     off();
-    for (const name of interrupt) window.removeEventListener(name, cancel, true);
   }
   function render(now: number) {
     const t = Math.max(0, (now - start) / duration);
