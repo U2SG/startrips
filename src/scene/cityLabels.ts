@@ -1,4 +1,4 @@
-import { latLonToVector3 } from "./geo";
+import { GEOGRAPHIC_SURFACE_RADIUS, latLonToVector3, ROUTE_ANCHOR_RADIUS } from "./geo";
 
 const RANK_BONUS = [60, 40, 20, 0];
 
@@ -119,6 +119,39 @@ export function resolveCityDisplayName(
  */
 export function cityLabelFacingThreshold(_scale: number): number {
   return 0.3;
+}
+
+/** Scene-local broad phase for immutable GeoNames tiers. Never cache scores or visibility. */
+export function createCityCandidateWindow() {
+  const margin = 0.12;
+  let source: readonly CityPoint[] | undefined;
+  let centerX = 0, centerY = 0, centerZ = 0, radius = 0;
+  let candidates: CityPoint[] = [];
+  return (cities: readonly CityPoint[], camera: readonly [number, number, number], threshold: number) => {
+    const distance = Math.hypot(camera[0], camera[1], camera[2]);
+    if (!distance || !Number.isFinite(distance)) return cities;
+    const x = camera[0] / distance, y = camera[1] / distance, z = camera[2] / distance;
+    // At a surface anchor the tangent plane faces the camera iff dot >= R / D.
+    // Leave the grazing band to the exact segment test, including round-off.
+    const floor = ROUTE_ANCHOR_RADIUS === GEOGRAPHIC_SURFACE_RADIUS && distance > GEOGRAPHIC_SURFACE_RADIUS
+      ? Math.max(threshold, GEOGRAPHIC_SURFACE_RADIUS / distance - 1e-5) : threshold;
+    // Unit directions satisfy |city - view|² = 2(1 - dot). By the triangle
+    // inequality a translated cap still fits if its radius plus drift fits.
+    // Also tighten a needlessly wide cache on a sustained zoom-in.
+    const required = Math.sqrt(2 * (1 - floor));
+    if (source === cities && radius - required <= 2 * margin
+      && Math.hypot(x - centerX, y - centerY, z - centerZ) + required <= radius) return candidates;
+
+    source = cities;
+    centerX = x;
+    centerY = y;
+    centerZ = z;
+    radius = required + margin;
+    const minDot = 1 - radius * radius / 2 - 1e-9;
+    candidates = cities.filter(({ direction }) =>
+      direction[0] * x + direction[1] * y + direction[2] * z >= minDot);
+    return candidates;
+  };
 }
 
 type ScoredCityCandidate = {

@@ -165,22 +165,28 @@ button {
   opacity: 0.86;
 }
 
+/* Skip the per-shape brightness filter when no soundtrack is modulating
+   the route. Keep the existing attention shadows and leader appearance. */
+.particle-earth-route.is-active .particle-earth-route__travel-leader {
+  filter: none;
+}
+
 /* #20 soundtrack energy stays a restrained brightness modulation. It may
    breathe the one route vocabulary, but it never creates a second motion loop. */
-.particle-earth-route.is-active .particle-earth-route__glow,
-.particle-earth-route.is-active .particle-earth-route__core,
-.particle-earth-route.is-active .particle-earth-route__travel-leader,
-.particle-earth-route.is-active .particle-earth-route__leg,
-.particle-earth-route.is-active .particle-earth-route__point {
+.has-audio-energy .particle-earth-route.is-active .particle-earth-route__glow,
+.has-audio-energy .particle-earth-route.is-active .particle-earth-route__core,
+.has-audio-energy .particle-earth-route.is-active .particle-earth-route__travel-leader,
+.has-audio-energy .particle-earth-route.is-active .particle-earth-route__leg,
+.has-audio-energy .particle-earth-route.is-active .particle-earth-route__point {
   filter: brightness(calc(1 + var(--audio-route-energy, 0)));
 }
 
 /* Audio energy composes with point attention instead of replacing it. */
-.particle-earth-route.is-active .particle-earth-route__point[data-attention-role="selected"] {
+.has-audio-energy .particle-earth-route.is-active .particle-earth-route__point[data-attention-role="selected"] {
   filter: brightness(calc(1 + var(--audio-route-energy, 0))) drop-shadow(0 0 2px currentColor);
 }
 
-.particle-earth-route.is-active .particle-earth-route__point[data-attention-role="narrative-current"] {
+.has-audio-energy .particle-earth-route.is-active .particle-earth-route__point[data-attention-role="narrative-current"] {
   filter: brightness(calc(1 + var(--audio-route-energy, 0))) drop-shadow(0 0 3px currentColor);
 }
 

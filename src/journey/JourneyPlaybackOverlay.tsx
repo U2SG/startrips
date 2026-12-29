@@ -22,7 +22,10 @@ import type { HomeNarrativeContext } from "./homeBasePrelude";
 import { PlaybackMediaStage } from "./PlaybackMediaStage";
 import { playbackSequenceChapterPresentation, type PlaybackSequenceChapterPresentation } from "./playbackSequenceChapter";
 import { useMobileSurfaceHistory } from "./useMobileSurfaceHistory";
+import type { MemoryFrame } from "./memoryFrame";
+import { playMemorySplat } from "./memorySplat";
 import { lightTravelLeg, returnToMarker, visibleFrame, type PlaybackMarker } from "./mobilePlaybackFlight";
+import { playbackMediaMarker, visibleAssetId } from "./playbackMediaMarker";
 import { usePlaybackMapBridge } from "./usePlaybackMapBridge";
 import { playbackReadIsReusable, type MediaReadState as MediaRead } from "./mediaReadRefresh";
 import {
@@ -208,8 +211,10 @@ export function JourneyPlaybackOverlay({
   homeNarrativeContext,
   playbackRoute,
   projectedMarker,
+  initialCover,
   fromMobileSheet = false,
 }: {
+  initialCover?: MemoryFrame;
   projectedMarker?: PlaybackMarker;
   fromMobileSheet?: boolean;
   journey: Journey | null;
@@ -417,6 +422,7 @@ export function JourneyPlaybackOverlay({
     // rebuild deleted lands on its neighbour, which the director starts fresh.
     if (target !== stepIndexRef.current) seek(target, { carryProgress: true });
   }, [journey, seek]);
+  const mediaSource = playbackMode === "quick-recap" ? quickRecapSourceJourney : journey;
   // Review P2: `exit()` only resets the local director; the overlay must also
   // tell the parent to drop playbackJourneyId, or playback can never close.
   const requestClose = useCallback(() => {
@@ -427,11 +433,15 @@ export function JourneyPlaybackOverlay({
     if (fromMobileSheet && locate && root?.parentElement && journey
       && (beat?.kind === "stop" || beat?.kind === "media")) {
       const point = journey.routePoints[beat.pointIndex];
-      if (point) returnToMarker(visibleFrame(root), locate(journey.id, point.id), root.parentElement);
+      const frame = visibleFrame(root);
+      if (point && frame) {
+        const marker = playbackMediaMarker(mediaSource, point, visibleAssetId(frame.element), locate);
+        returnToMarker(frame, marker, root.parentElement);
+      }
     }
     exit();
     onClose({ reason, position });
-  }, [director.completed, director.step, exit, fromMobileSheet, journey, locate, onClose]);
+  }, [director.completed, director.step, exit, fromMobileSheet, journey, locate, mediaSource, onClose]);
   useMobileSurfaceHistory(compactMobileLayout && fromMobileSheet, "journey-playback", requestClose);
   const [mediaReads, setMediaReads] = useState<Record<string, MediaRead>>(() => {
     if (!journey) return {};
@@ -1066,8 +1076,16 @@ export function JourneyPlaybackOverlay({
     }
   }, [arrivalGate, cameraFlight, cameraFollowing, director.intentRevision, director.step,
     director.stepIndex, journey, onCameraTargetChange, playbackMode, arrivalHolding]);
-  const mapBridge = usePlaybackMapBridge({ journey, director, root: overlayRef,
+  const mapBridge = usePlaybackMapBridge({ journey, source: mediaSource, director, root: overlayRef,
     reduceMotion: audioReactiveReducedMotion, commitSpatial, locate });
+  const cover = useRef(initialCover);
+  useLayoutEffect(() => {
+    const frame = cover.current;
+    const host = overlayRef.current;
+    cover.current = undefined;
+    if (!frame || !host || paused || audioReactiveReducedMotion || cameraFollowing === false) return;
+    return playMemorySplat(host, frame, "cover")?.cancel;
+  }, [audioReactiveReducedMotion, cameraFollowing, director.intentRevision, paused, stepIndex]);
   const travel = director.step?.kind === "travel" ? director.step : null;
   const travelStart = travel ? journey?.routePoints[travel.from ?? travel.to - 1]?.id : null;
   const travelEnd = travel ? journey?.routePoints[travel.to]?.id : null;

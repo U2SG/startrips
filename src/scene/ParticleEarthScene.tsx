@@ -40,6 +40,7 @@ import { motionTokens } from "../motion/tokens";
 import { stepSpring, type SpringValue } from "../motion/springElement";
 import {
   cityLabelFacingThreshold,
+  createCityCandidateWindow,
   loadCityTiers,
   resolveCityDisplayName,
   retainLoadedCapitalCities,
@@ -2910,6 +2911,7 @@ export function ParticleEarthScene({
       routeProjectionRevision += 1;
     };
     let routeVectorOpacity = 0;
+    let routeEnergy = "0.000";
     const sceneToken = Math.random().toString(36).slice(2, 8);
     // #237: ONE projection frame for every geographic layer. Place Labels,
     // Route Point anchors, the Journey connector, the focus signal and the
@@ -2917,6 +2919,7 @@ export function ParticleEarthScene({
     // one screen coordinate no matter which layer asks for it.
     const geoFrame = createGeoProjectionFrame();
     const routeCameraPosition = geoFrame.cameraLocal;
+    const cityWindow = createCityCandidateWindow();
     const routeLocalPoint = new Vector3();
     const routeProjectedPoint = { x: 0, y: 0 };
     const isCityCandidateInsideViewport = (city: CityPoint) => {
@@ -4027,9 +4030,11 @@ export function ParticleEarthScene({
         // below (plus the <=72 persistence snapshot). #237: it reads the SAME
         // matrix the projection uses - previously the cheap scan and the real
         // projection composed the camera transform two different ways.
+        const tierCities = maxRank === 1 ? cityTierData.capitals : maxRank === 2 ? cityTierData.prefectures : cityTierData.cities;
+        const cameraLocal = [routeCameraPosition.x, routeCameraPosition.y, routeCameraPosition.z] as const;
         const cities = selectCityCandidates(
-          maxRank === 1 ? cityTierData.capitals : maxRank === 2 ? cityTierData.prefectures : cityTierData.cities,
-          [routeCameraPosition.x, routeCameraPosition.y, routeCameraPosition.z],
+          cityWindow(tierCities, cameraLocal, facingThreshold),
+          cameraLocal,
           facingThreshold,
           legibility ? cityLimit * 3 : cityLimit,
           maxRank,
@@ -6098,7 +6103,12 @@ export function ParticleEarthScene({
           : 0.66;
       routeVectorOpacity = interpolate(routeVectorOpacity, routeOpacity);
       routeVectorLayer.style.opacity = String(routeVectorOpacity);
-      routeVectorLayer.style.setProperty("--audio-route-energy", audioGain.route.toFixed(3));
+      const energy = audioGain.route.toFixed(3);
+      if (energy !== routeEnergy) {
+        routeEnergy = energy;
+        routeVectorLayer.classList.toggle("has-audio-energy", energy !== "0.000");
+        routeVectorLayer.style.setProperty("--audio-route-energy", energy);
+      }
       const baseAtmosphereOpacity = currentMode === "surfaceEarth"
         ? 0.05
         : currentMode === "particleSphere"

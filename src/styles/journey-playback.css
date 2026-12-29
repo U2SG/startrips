@@ -1009,6 +1009,14 @@
   pointer-events: none;
   object-fit: contain;
 }
+.journey-playback-flight[data-memory-splat] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.journey-playback > .journey-playback-flight {
+  z-index: var(--z-content-1);
+}
 
 @media (prefers-reduced-motion: reduce) {
   .journey-playback[data-mobile-v2="on"]::before { transition: none; }
