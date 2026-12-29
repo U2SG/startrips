@@ -5547,14 +5547,27 @@ export function ParticleEarthScene({
       }
     };
 
-    const texture = new TextureLoader().load(
-      "/earth/nasa-earth-with-clouds-2048.jpg",
-      (loadedTexture) => {
-        loadedTexture.colorSpace = SRGBColorSpace;
-        surfaceMaterial.map = loadedTexture;
-        surfaceMaterial.needsUpdate = true;
-      },
-    );
+    // Login and the chooser use this sphere for depth and picking only.
+    // Keep the map off their network path, then retain it across mode changes.
+    let surfaceTextureState: "idle" | "loading" | "settled" = "idle";
+    const ensureSurfaceTexture = () => {
+      if (disposed || surfaceTextureState !== "idle" || GLOBE_MODE_CONFIG[currentMode].surfaceOpacity === 0) return;
+      surfaceTextureState = "loading";
+      new TextureLoader().load(
+        "/earth/nasa-earth-with-clouds-2048.jpg",
+        (loadedTexture) => {
+          if (disposed) { loadedTexture.dispose(); return; }
+          loadedTexture.colorSpace = SRGBColorSpace;
+          surfaceMaterial.map = loadedTexture;
+          surfaceMaterial.needsUpdate = true;
+          surfaceTextureState = "settled";
+        },
+        undefined,
+        // Preserve the existing untextured fallback on a failed read.
+        () => { surfaceTextureState = "settled"; },
+      );
+    };
+    ensureSurfaceTexture();
 
     const applyFocusPoint = (point: { lat: number; lon: number } | null | undefined) => {
       const fallback =
@@ -6151,7 +6164,8 @@ export function ParticleEarthScene({
           departingRefinementLayer = null;
         }
       }
-      surfaceMaterial.opacity = interpolate(surfaceMaterial.opacity, target.surfaceOpacity);
+      const surfaceOpacity = surfaceTextureState === "loading" ? 0 : target.surfaceOpacity;
+      surfaceMaterial.opacity = interpolate(surfaceMaterial.opacity, surfaceOpacity);
       const reliefModeWeight = !reliefExperimentEnabled
         ? 0
         : currentMode === "surfaceEarth"
@@ -6764,7 +6778,6 @@ export function ParticleEarthScene({
       reliefTexture?.dispose();
       reliefMaterial.dispose();
       visitedImprintTexture.dispose();
-      texture.dispose();
       disposeRefinementLayer(departingRefinementLayer);
       departingRefinementLayer = null;
       disposeRefinementLayer(activeRefinementLayer);
@@ -6805,6 +6818,7 @@ export function ParticleEarthScene({
       },
       setMode(nextMode: GlobeMode) {
         currentMode = nextMode;
+        ensureSurfaceTexture();
         if (!latestFocusPoint.current) {
           applyFocusPoint(
             nextMode === "archiveBurst" ? { lat: -10, lon: -180 } : null,
