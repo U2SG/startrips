@@ -384,14 +384,20 @@
   pointer-events: none;
   background: url("../scene/instrument.webp") center / contain no-repeat;
 }
-.atlas-instrument video {
+.atlas-instrument__shot {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  opacity: 0;
   mask-image: radial-gradient(closest-side, black 84%, transparent);
 }
+.atlas-instrument__shot > :is(img, video) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.atlas-instrument__shot video:not(.is-playing) { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .atlas-instrument {
     transition: opacity var(--motion-content) var(--motion-ease-soft),
@@ -401,7 +407,7 @@
     opacity: 0;
     transform: perspective(900px) translateZ(160px) rotateZ(-4deg);
   }
-  .persistent-earth-shell:has(.atlas-instrument video.is-playing) .auth-starlight-intro > .startrips-wordmark::before {
+  .persistent-earth-shell:has(.atlas-instrument__shot) .auth-starlight-intro > .startrips-wordmark::before {
     opacity: 0;
   }
 }

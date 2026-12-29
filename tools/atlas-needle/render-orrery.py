@@ -343,7 +343,9 @@ def main():
             "-an", "-c:v", "libx264", "-preset", "slow", "-crf", "25", "-threads", "4",
             "-movflags", "+faststart", work / "approach.mp4",
         ], check=True)
-        for filename in ("instrument.webp", "approach.mp4"):
+        subprocess.run([cwebp, "-quiet", "-q", "85", "-m", "6", "-resize", "864", "864",
+                        work / "0000.png", "-o", work / "approach-first.webp"], check=True)
+        for filename in ("instrument.webp", "approach-first.webp", "approach.mp4"):
             shutil.copyfile(work / filename, OUTPUT / filename)
 
 
