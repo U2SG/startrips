@@ -1,11 +1,16 @@
+import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import {
   cityCandidateScore,
   cityLabelFacingThreshold,
+  createCityCandidateWindow,
   parseCityList,
   resolveCityDisplayName,
   selectCityCandidates,
+  type CityPoint,
 } from "./cityLabels";
+import { latLonToVector3, ROUTE_ANCHOR_RADIUS } from "./geo";
+import { isSphericalPointVisible } from "./projection";
 
 describe("parseCityList", () => {
   it("parses the compact GeoNames build with unit directions and ranks", () => {
@@ -71,6 +76,37 @@ describe("resolveCityDisplayName (#16)", () => {
   it("prefers the asciiname for non-Chinese locales", () => {
     expect(resolveCityDisplayName(city, "en")).toBe("Shenzhen");
     expect(resolveCityDisplayName(city, "en-US")).toBe("Shenzhen");
+  });
+});
+
+describe("city candidate window", () => {
+  it("preserves every eligible city in priority order through pans, zooms and tier changes", () => {
+    const windowFor = createCityCandidateWindow();
+    const cities = parseCityList({ cities: Array.from({ length: 1800 }, (_, i) => ({
+      n: String(i), la: (i % 5 - 2) * 20, lo: Math.floor(i / 5) - 180, p: 1000 + i, r: i % 4,
+    })) });
+    const capitals = cities.filter(city => city.rank <= 1);
+    let persisted = new Set<CityPoint>();
+    for (const [longitude, distance, tier] of [
+      [0, 2, capitals], [0, 2, cities], [3, 2.05, cities], [9, 2.3, cities],
+      [12, 1.02, cities], [11, 1.03, cities], [11, 4, cities], [179, 4, cities],
+      [-179, 4, cities], [-179, 4, capitals], [45, 0.95, cities],
+    ] as const) {
+      const position = latLonToVector3(0, longitude, distance * ROUTE_ANCHOR_RADIUS);
+      const camera = [position.x, position.y, position.z] as const;
+      const point = new Vector3();
+      const visible = (city: CityPoint) => isSphericalPointVisible(position,
+        point.set(...city.direction).multiplyScalar(ROUTE_ANCHOR_RADIUS));
+      const select = (source: readonly CityPoint[]) =>
+        selectCityCandidates(source, camera, 0.3, cities.length, 3, persisted, visible);
+      const expected = select(tier);
+      const candidates = windowFor(tier, camera, 0.3);
+      expect(candidates.length).toBeLessThan(tier.length);
+      const actual = select(candidates);
+      expect(actual.length).toBe(expected.length);
+      expect(actual.every((city, i) => city === expected[i])).toBe(true);
+      persisted = new Set(expected.slice(-12));
+    }
   });
 });
 

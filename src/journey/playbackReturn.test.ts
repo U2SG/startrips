@@ -147,6 +147,22 @@ describe("playback return handoff", () => {
     })).toBeNull();
   });
 
+  it("returns to the selected globe journey on explicit globe exit, without opening Story", () => {
+    for (const source of ["atlas", "story"] as const) {
+      const input = {
+        entry: capturePlaybackEntry({ ...entry, source }),
+        committedPosition: { journeyId: journey.id, routePointId: "point-a", assetId: "asset-a" },
+        reason: "globe" as const,
+        currentIntentRevision: 7,
+        journeys: [journey],
+      };
+      expect(resolvePlaybackReturn(input)).toMatchObject({
+        surface: "atlas", journeyId: journey.id, storySnapState: "closed", assetId: null,
+      });
+      expect(resolvePlaybackReturn({ ...input, currentIntentRevision: 8 })).toBeNull();
+    }
+  });
+
   it("returns direct mobile playback to the globe without changing desktop or Story exits", () => {
     const committedPosition = { journeyId: journey.id, routePointId: "point-a", assetId: "asset-a" };
     const exit = (source: typeof entry.source, currentIntentRevision = 7) => resolvePlaybackReturn({

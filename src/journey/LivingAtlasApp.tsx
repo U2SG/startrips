@@ -81,6 +81,7 @@ import {
   quickRecapStepTrim,
   type PreparedQuickRecapPlayback,
 } from "./quickRecapPlayback";
+import { captureCover, type MemoryFrame } from "./memoryFrame";
 import type { PlaybackCameraTarget, PlaybackStep } from "./journeyPlayback";
 import type { PlaybackTempo } from "./journeyPlaybackPlan";
 import {
@@ -627,6 +628,7 @@ export function resolvePlaybackOwnership(
 }
 
 export type PlaybackSessionState = {
+  cover?: MemoryFrame;
   journeyId: string | null;
   soundtrackRead: { url: string } | null;
   cameraCommand: PlaybackCameraCommand | null;
@@ -3607,6 +3609,7 @@ export function LivingAtlasApp({
     setPlaybackSession({
       journeyId,
       soundtrackRead: cachedRead,
+      cover: !reduceMotion && !storyJourneyId ? captureCover(journeyCover(journey)?.id, fromSheet) : undefined,
       // The overlay issues the intro route command after mount. Clearing any
       // previous command keeps camera ownership explicit across playback runs.
       cameraCommand: null,
@@ -3812,8 +3815,8 @@ export function LivingAtlasApp({
               }
             }}
             focusFlightProfile={playbackCameraTarget?.kind === "point"
-              ? playbackCameraTarget.choreography ?? (isMobileV2 ? "nearby" : undefined)
-              : isMobileV2 && playbackCameraTarget?.kind === "route" ? "overview" : undefined}
+              ? playbackCameraTarget.choreography ?? "nearby"
+              : playbackCameraTarget?.kind === "route" ? "overview" : undefined}
             focusColor={draftPlaybackOwnsSession ? playbackSourceJourney?.lightColor : focusPresentation.journey?.lightColor}
             journeyRoutes={routes}
             routeEditingEnabled={canEditJourney && mutations !== null && !draftRoute && !playbackActive && !globePickActive && storyJourneyId === null}
@@ -5216,7 +5219,8 @@ export function LivingAtlasApp({
           journey={playbackJourney}
           playbackRoute={playbackJourneyRoute}
           fromMobileSheet={playbackEntryRef.current?.source === "mobile-sheet"}
-          projectedMarker={projectedRoutePointMarker}
+          projectedMarker={draftPlaybackOwnsSession ? undefined : projectedRoutePointMarker}
+          initialCover={playbackSession.cover}
           homeNarrativeContext={playbackHomeNarrativeContext}
           onClose={handlePlaybackClose}
           cameraFollowing={playbackCameraFollowing}

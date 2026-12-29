@@ -1009,6 +1009,14 @@
   pointer-events: none;
   object-fit: contain;
 }
+.journey-playback-flight[data-memory-splat] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.journey-playback > .journey-playback-flight {
+  z-index: var(--z-content-1);
+}
 
 @media (prefers-reduced-motion: reduce) {
   .journey-playback[data-mobile-v2="on"]::before { transition: none; }
@@ -1029,4 +1037,76 @@
    visible until the first frame is eligible for this chapter's entrance. */
 .journey-playback[data-mobile-v2="on"] [data-media-presentation="waiting"]:not([data-presented-asset]) [data-media-slot] video {
   visibility: hidden;
+}
+
+.journey-playback[data-mobile-v2="off"] .journey-playback__controls {
+  grid-auto-flow: column;
+  grid-auto-columns: 44px;
+  z-index: var(--z-content-4);
+}
+
+/* Let the route cross the centre of the wide frame without obscuring
+   the title. The stage keeps its existing grid for text and media stops. */
+.journey-playback[data-mobile-v2="off"]:is([data-playback-phase="intro"], [data-playback-phase="outro"]) {
+  background: linear-gradient(90deg, rgb(2 9 9 / 88%), rgb(2 9 9 / 10%) 62%);
+}
+
+.journey-playback[data-mobile-v2="off"]:is([data-playback-phase="intro"], [data-playback-phase="outro"]) .journey-playback__stage {
+  align-content: center;
+  justify-items: start;
+  text-align: left;
+  gap: clamp(12px, 3vh, 32px);
+}
+
+.journey-playback[data-mobile-v2="off"] :is(.journey-playback__intro-brand, .journey-playback__outro-brand) {
+  margin: 0;
+  padding: 0;
+  scale: 0.72;
+  transform-origin: left center;
+}
+
+.journey-playback[data-mobile-v2="off"] :is(.journey-playback__intro, .journey-playback__outro, .journey-playback__intro-brand, .journey-playback__outro-brand) {
+  position: relative;
+  z-index: var(--z-content-2);
+  margin-inline-start: max(0px, 7vw - 48px);
+  text-shadow: 0 2px 18px #020908;
+}
+
+.journey-playback[data-mobile-v2="off"] :is(.journey-playback__intro, .journey-playback__outro) h2 {
+  max-width: 43vw;
+  margin-bottom: 0.36em;
+  font-size: clamp(32px, min(5.2vw, 8vh), 96px);
+  line-height: 1.16;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.journey-playback[data-mobile-v2="off"] .journey-playback__intro span {
+  color: rgb(222 240 235 / 72%);
+  font-variant-numeric: tabular-nums;
+}
+
+.journey-playback[data-mobile-v2="off"] .journey-playback__travel {
+  position: absolute;
+  left: 7vw;
+  top: 12vh;
+  width: min(32vw, 420px);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.journey-playback[data-mobile-v2="off"] .journey-playback__travel-cue {
+  display: none;
+}
+
+.journey-playback[data-mobile-v2="off"] .journey-playback__travel h3 {
+  margin-top: 0.3em;
+}
+
+.journey-playback[data-mobile-v2="off"] .journey-playback__route-hint {
+  margin-inline: 0;
 }

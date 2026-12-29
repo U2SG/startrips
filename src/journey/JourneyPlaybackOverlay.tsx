@@ -13,6 +13,7 @@ import {
   IconChevronRight,
   IconPlayerPause,
   IconPlayerPlay,
+  IconWorld,
   IconX,
 } from "@tabler/icons-react";
 import { StartripsJourneyCue, StartripsWordmark } from "../brand/StartripsBrandMark";
@@ -22,7 +23,10 @@ import type { HomeNarrativeContext } from "./homeBasePrelude";
 import { PlaybackMediaStage } from "./PlaybackMediaStage";
 import { playbackSequenceChapterPresentation, type PlaybackSequenceChapterPresentation } from "./playbackSequenceChapter";
 import { useMobileSurfaceHistory } from "./useMobileSurfaceHistory";
+import type { MemoryFrame } from "./memoryFrame";
+import { playMemorySplat } from "./memorySplat";
 import { lightTravelLeg, returnToMarker, visibleFrame, type PlaybackMarker } from "./mobilePlaybackFlight";
+import { playbackMediaMarker, visibleAssetId } from "./playbackMediaMarker";
 import { usePlaybackMapBridge } from "./usePlaybackMapBridge";
 import { playbackReadIsReusable, type MediaReadState as MediaRead } from "./mediaReadRefresh";
 import {
@@ -208,8 +212,10 @@ export function JourneyPlaybackOverlay({
   homeNarrativeContext,
   playbackRoute,
   projectedMarker,
+  initialCover,
   fromMobileSheet = false,
 }: {
+  initialCover?: MemoryFrame;
   projectedMarker?: PlaybackMarker;
   fromMobileSheet?: boolean;
   journey: Journey | null;
@@ -247,7 +253,7 @@ export function JourneyPlaybackOverlay({
   const compactMobileLayout = useCompactMobileLayout();
   const overlayRef = useRef<HTMLDivElement>(null);
   const audioReactiveReducedMotion = reduceMotion ?? prefersReducedMotion();
-  const locate = compactMobileLayout && cameraFollowing !== false && !audioReactiveReducedMotion
+  const locate = cameraFollowing !== false && !audioReactiveReducedMotion
     ? projectedMarker : undefined;
   // #200 phase D: playback is a viewing capability, so this overlay reads the
   // product mode only for its media reader. In shared mode that is the
@@ -307,8 +313,7 @@ export function JourneyPlaybackOverlay({
     return () => window.clearTimeout(timer);
   }, [decodeWaitKey]);
   const statusLine = playbackStatusLine({ statusMessage, holdReason, decodeWaitElapsed });
-  const mapInteractive = (playbackMode === "full" || compactMobileLayout)
-    && (director.step?.kind === "travel" || director.step?.kind === "stop");
+  const mapInteractive = director.step?.kind === "travel" || director.step?.kind === "stop";
   const mapInteractiveRef = useRef(mapInteractive);
   mapInteractiveRef.current = mapInteractive;
   const explicitCameraIntentRef = useRef<number | null>(null);
@@ -417,21 +422,27 @@ export function JourneyPlaybackOverlay({
     // rebuild deleted lands on its neighbour, which the director starts fresh.
     if (target !== stepIndexRef.current) seek(target, { carryProgress: true });
   }, [journey, seek]);
+  const mediaSource = playbackMode === "quick-recap" ? quickRecapSourceJourney : journey;
   // Review P2: `exit()` only resets the local director; the overlay must also
   // tell the parent to drop playbackJourneyId, or playback can never close.
-  const requestClose = useCallback(() => {
-    const reason: PlaybackReturnReason = director.completed ? "completed" : "exited";
+  const closePlayback = useCallback((toGlobe: boolean) => {
+    const reason: PlaybackReturnReason = director.completed ? "completed" : toGlobe ? "globe" : "exited";
     const position = committedPositionRef.current;
     const root = overlayRef.current;
     const beat = director.step;
-    if (fromMobileSheet && locate && root?.parentElement && journey
+    if ((fromMobileSheet || toGlobe) && locate && root?.parentElement && journey
       && (beat?.kind === "stop" || beat?.kind === "media")) {
       const point = journey.routePoints[beat.pointIndex];
-      if (point) returnToMarker(visibleFrame(root), locate(journey.id, point.id), root.parentElement);
+      const frame = visibleFrame(root);
+      if (point && frame) {
+        const marker = playbackMediaMarker(mediaSource, point, visibleAssetId(frame.element), locate);
+        returnToMarker(frame, marker, root.parentElement);
+      }
     }
     exit();
     onClose({ reason, position });
-  }, [director.completed, director.step, exit, fromMobileSheet, journey, locate, onClose]);
+  }, [director.completed, director.step, exit, fromMobileSheet, journey, locate, mediaSource, onClose]);
+  const requestClose = useCallback(() => closePlayback(false), [closePlayback]);
   useMobileSurfaceHistory(compactMobileLayout && fromMobileSheet, "journey-playback", requestClose);
   const [mediaReads, setMediaReads] = useState<Record<string, MediaRead>>(() => {
     if (!journey) return {};
@@ -1066,8 +1077,16 @@ export function JourneyPlaybackOverlay({
     }
   }, [arrivalGate, cameraFlight, cameraFollowing, director.intentRevision, director.step,
     director.stepIndex, journey, onCameraTargetChange, playbackMode, arrivalHolding]);
-  const mapBridge = usePlaybackMapBridge({ journey, director, root: overlayRef,
+  const mapBridge = usePlaybackMapBridge({ journey, source: mediaSource, director, root: overlayRef,
     reduceMotion: audioReactiveReducedMotion, commitSpatial, locate });
+  const cover = useRef(initialCover);
+  useLayoutEffect(() => {
+    const frame = cover.current;
+    const host = overlayRef.current;
+    cover.current = undefined;
+    if (!frame || !host || paused || audioReactiveReducedMotion || cameraFollowing === false) return;
+    return playMemorySplat(host, frame, "cover")?.cancel;
+  }, [audioReactiveReducedMotion, cameraFollowing, director.intentRevision, paused, stepIndex]);
   const travel = director.step?.kind === "travel" ? director.step : null;
   const travelStart = travel ? journey?.routePoints[travel.from ?? travel.to - 1]?.id : null;
   const travelEnd = travel ? journey?.routePoints[travel.to]?.id : null;
@@ -1390,7 +1409,11 @@ export function JourneyPlaybackOverlay({
   // so showing it as the chapter's opening still costs no extra read and removes
   // the blank frame the media beat used to enter from. A video chapter keeps the
   // reserved frame quiet until its own stage owns the runtime.
-  const chapterOpeningAsset = chapterMedia[0] ?? null;
+  // Full Playback installs the arrival gate in the layout phase. Do not
+  // start a flight from the provisional Stop: it can be unmounted before
+  // paint while the camera is still approaching, then mounted again at rest.
+  const openingReady = playbackMode !== "full" || cameraFollowing !== true || arrivalGateMatchesCurrent;
+  const chapterOpeningAsset = openingReady ? chapterMedia[0] ?? null : null;
   const chapterOpeningRead = chapterOpeningAsset ? mediaReads[chapterOpeningAsset.id] : null;
   const chapterOpeningUrl = playbackChapterOpeningUrl(
     step?.kind,
@@ -1875,6 +1898,11 @@ export function JourneyPlaybackOverlay({
             }}
           />
         </div>
+        {!compactMobileLayout && projectedMarker ? (
+          <button type="button" title="回到地球" aria-label="回到地球" onClick={() => closePlayback(true)}>
+            <IconWorld size={20} stroke={1.35} aria-hidden="true" />
+          </button>
+        ) : null}
       </nav>
 
       {/* ── Soundtrack light strip (hidden engine; follows playing) ─────── */}

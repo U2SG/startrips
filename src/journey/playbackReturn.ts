@@ -2,7 +2,7 @@ import type { Journey } from "./types";
 
 export type PlaybackEntrySource = "atlas" | "story" | "mobile-sheet";
 export type StorySnapState = "closed" | "in-context" | "expanded";
-export type PlaybackReturnReason = "exited" | "completed";
+export type PlaybackReturnReason = "exited" | "completed" | "globe";
 export type PlaybackReturnFallbackReason =
   | "none"
   | "asset-unavailable"
@@ -96,7 +96,7 @@ export function resolvePlaybackReturn({
 
   // Direct playback from the phone's Journey sheet is a round trip from
   // the globe. Preserve that origin even if the viewport changes mid-run.
-  if (reason === "completed" || entry.source === "mobile-sheet") {
+  if (reason === "completed" || reason === "globe" || entry.source === "mobile-sheet") {
     return {
       surface: "atlas",
       reason,

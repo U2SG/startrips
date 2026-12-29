@@ -1,0 +1,4 @@
+# A tapered ribbon making a single turn around the optical axis.
+def profile(a,r,w) = [((r+x)*cos(a)-y*sin(a),(r+x)*sin(a)+y*cos(a)) for (x,y) in [(-w,-0.6),(w,-0.6),(w,0.6),(-w,0.6)]]
+def station(t) = profile(7.36*t-3.68,28+18*t,1+8*sin(3.14159*t)*sin(3.14159*t))
+ribbon = loft([(52*i/32,station(i/32)) for i in range(33)])
