@@ -1408,7 +1408,11 @@ export function JourneyPlaybackOverlay({
   // so showing it as the chapter's opening still costs no extra read and removes
   // the blank frame the media beat used to enter from. A video chapter keeps the
   // reserved frame quiet until its own stage owns the runtime.
-  const chapterOpeningAsset = chapterMedia[0] ?? null;
+  // Full Playback installs the arrival gate in the layout phase. Do not
+  // start a flight from the provisional Stop: it can be unmounted before
+  // paint while the camera is still approaching, then mounted again at rest.
+  const openingReady = playbackMode !== "full" || cameraFollowing !== true || arrivalGateMatchesCurrent;
+  const chapterOpeningAsset = openingReady ? chapterMedia[0] ?? null : null;
   const chapterOpeningRead = chapterOpeningAsset ? mediaReads[chapterOpeningAsset.id] : null;
   const chapterOpeningUrl = playbackChapterOpeningUrl(
     step?.kind,

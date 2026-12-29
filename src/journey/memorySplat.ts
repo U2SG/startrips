@@ -128,7 +128,7 @@ export function playMemorySplat(
   }
   function render(now: number) {
     const t = Math.max(0, (now - start) / duration);
-    if (!ctx || !atlas || !weave || !canvas.isConnected || t >= 1) { cancel(); return; }
+    if (!ctx || !atlas || !weave || !canvas.isConnected || (aperture && !aperture.isConnected) || t >= 1) { cancel(); return; }
     const p = arrive ? t : 1 - t;
     if (p < 0.015 && arrive) {
       raf = requestAnimationFrame(render);
