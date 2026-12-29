@@ -28,7 +28,7 @@ export const GLOBE_MODE_CONFIG: Record<
     y: 0.04,
     scale: 0.93,
     burst: 0,
-    particleOpacity: 0.12,
+    particleOpacity: 0.46,
     shellOpacity: 1,
     haloOpacity: 0.55,
     surfaceOpacity: 0,

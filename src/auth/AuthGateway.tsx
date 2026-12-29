@@ -153,6 +153,14 @@ function LoginV3Scene({ handoff = false, forceReady = false, lightweight = false
     persistentEarth.setLoginPresentation({ mode: earthMode, reduceMotion });
   }, [earthMode, persistentEarth, reduceMotion]);
 
+  // The login stage also covers session checks. Only a visible sign-in or
+  // chooser owns the instrument, never the outgoing handoff copy.
+  useEffect(() => {
+    if (handoff || lightweight) return;
+    persistentEarth.setLoginSceneVisible(true);
+    return () => persistentEarth.setLoginSceneVisible(false);
+  }, [handoff, lightweight, persistentEarth]);
+
   const classes = [
     "auth-v3-scene",
     handoff ? "is-handoff" : "",

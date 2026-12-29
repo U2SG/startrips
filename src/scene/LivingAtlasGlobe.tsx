@@ -12,6 +12,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { AtlasInstrument } from "./AtlasInstrument";
 import { IconMapPin } from "@tabler/icons-react";
 import type { HomeBasePeriod } from "../journey/homeBase";
 import type { ResolvedHomeBasePresence } from "../journey/homeBasePresence";
@@ -328,6 +329,7 @@ type AtlasEarthPresentation = Pick<
 
 type PersistentEarthContextValue = {
   setStage: (stage: PersistentEarthStage) => void;
+  setLoginSceneVisible: (visible: boolean) => void;
   setLoginPresentation: (presentation: LoginEarthPresentation) => void;
   setAtlasPresentation: (presentation: AtlasEarthPresentation | null) => void;
 };
@@ -347,6 +349,7 @@ export function PersistentEarthProvider({ children }: { children: ReactNode }) {
   // hands the answer down, so the globe overlays can never disagree with the
   // Atlas shell about whether the viewport is in compact mobile mode.
   const compactMobileLayout = useCompactMobileLayout();
+  const [loginSceneVisible, setLoginSceneVisible] = useState(false);
   const [loginPresentation, setLoginPresentation] = useState<LoginEarthPresentation>(() => {
     const reduceMotion = typeof window !== "undefined"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -365,6 +368,7 @@ export function PersistentEarthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<PersistentEarthContextValue>(() => ({
     setStage,
     setLoginPresentation,
+    setLoginSceneVisible,
     setAtlasPresentation,
   }), []);
   const atlasOwnsScene = stage === "handoff" || stage === "atlas";
@@ -439,6 +443,11 @@ export function PersistentEarthProvider({ children }: { children: ReactNode }) {
                 />
               )
             ) : null}
+            <AtlasInstrument
+              login={stage === "login"}
+              ready={loginSceneVisible && particleEarthBackend === "webgl2"}
+              reduceMotion={loginPresentation.reduceMotion}
+            />
           </div>
         </div>
         {particleEarthBackend === "unavailable" || particleEarthBackend === "lost" ? (
