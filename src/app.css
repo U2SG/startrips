@@ -55,23 +55,22 @@ button {
   shape-rendering: geometricPrecision;
 }
 
-@media (min-width: 981px) and (min-height: 701px) {
-  .particle-earth-exposure:not([hidden]) {
-    position: absolute;
-    pointer-events: none;
-    top: -512px;
-    left: 0;
-    width: 1024px;
-    height: 704px;
-    transform-origin: 0 512px;
-    mask-image: url("./scene/journey-exposure.webp");
-    will-change: transform;
-    background: linear-gradient(95deg, white 0%, currentColor 38%, currentColor 72%, transparent);
-    opacity: .92;
-  }
-  .particle-earth-exposure.to-trace:not([hidden]) {
-    background: linear-gradient(95deg, #fff8dc, currentColor 27% 82%, #fff8dc);
-  }
+.particle-earth-scene[data-mobile-v2="off"] .particle-earth-exposure:not([hidden]) {
+  position: absolute;
+  pointer-events: none;
+  top: -512px;
+  left: 0;
+  width: 1024px;
+  height: 704px;
+  transform-origin: 0 512px;
+  mask-image: url("./scene/journey-exposure.webp");
+  will-change: transform;
+  background: linear-gradient(95deg, white 0%, currentColor 38%, currentColor 72%, transparent);
+  opacity: .92;
+}
+
+.particle-earth-scene[data-mobile-v2="off"] .particle-earth-exposure.to-trace:not([hidden]) {
+  background: linear-gradient(95deg, #fff8dc, currentColor 27% 82%, #fff8dc);
 }
 
 @media (prefers-reduced-motion: no-preference) {
