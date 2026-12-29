@@ -189,16 +189,32 @@ export function createDecodeRegistry(
  * just the resource. Falls back to load/error events where `decode()` is
  * unsupported.
  */
-export function decodeImageUrl(url: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    if (typeof image.decode === "function") {
+export async function decodeImageUrl(url: string, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  const image = new Image();
+  let abort: (() => void) | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      if (signal) {
+        abort = () => {
+          // Only detach this offscreen consumer. A visible frame may share the URL.
+          image.removeAttribute("src");
+          reject(signal.reason);
+        };
+        signal.addEventListener("abort", abort, { once: true });
+      }
+      if (typeof image.decode === "function") {
+        image.src = url;
+        image.decode().then(resolve, reject);
+        return;
+      }
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("图片加载失败"));
       image.src = url;
-      image.decode().then(resolve, reject);
-      return;
-    }
-    image.onload = () => resolve();
-    image.onerror = () => reject(new Error("图片加载失败"));
-    image.src = url;
-  });
+    });
+  } finally {
+    if (abort) signal?.removeEventListener("abort", abort);
+    image.onload = null;
+    image.onerror = null;
+  }
 }

@@ -97,7 +97,7 @@ export const playbackMediaLifecycleMachine = setup({
     readMedia: fromPromise<PrivateMediaRead, { assetId: string }>(async () => {
       throw new Error("readMedia actor was not provided");
     }),
-    decodeImage: fromPromise<void, { url: string }>(({ input }) => decodeImageUrl(input.url)),
+    decodeImage: fromPromise<void, { url: string }>(({ input, signal }) => decodeImageUrl(input.url, signal)),
   },
   guards: {
     intentIsStale: ({ event }) => event.type === "PREPARE"

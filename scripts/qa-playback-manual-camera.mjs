@@ -38,10 +38,10 @@ const imageUrl = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' w
 const browser = await launchQaBrowser({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const reports = [];
 
-async function open({ mobile = false, reduced = false, holdImage = false, fixtureJourney = journey } = {}) {
+async function open({ mobile = false, reduced = false, holdImage = false, fixtureJourney = journey, reader = "classic" } = {}) {
   const page = await browser.newPage({
-    // Start through the real desktop Playback chooser, then cross the compact
-    // boundary on this same page; the mobile sheet has no Playback action.
+    // Start on desktop so the responsive camera case can cross the compact
+    // boundary during Playback on this same page.
     viewport: { width: 1280, height: 800 },
     isMobile: mobile, hasTouch: mobile, reducedMotion: reduced ? "reduce" : "no-preference",
   });
@@ -76,7 +76,7 @@ async function open({ mobile = false, reduced = false, holdImage = false, fixtur
       }),
     });
   });
-  await page.goto(`${origin}/?qaState=living-atlas&qaMode=globe-chrome&qaRealRoutePointScene=1&qaRoutePointContext=1`,
+  await page.goto(`${origin}/?qaState=living-atlas&qaMode=globe-chrome&qaRealRoutePointScene=1&qaRoutePointContext=1&mediaPresentation=${reader}`,
     { waitUntil: "domcontentloaded" });
   await page.locator(".living-atlas").waitFor({ state: "visible", timeout: 20_000 });
   await page.locator('[data-scene-ready="true"]').waitFor({ timeout: 25_000 });
@@ -482,13 +482,19 @@ async function enterDetail(page) {
   null, { timeout: 25_000 });
 }
 
-async function startPlayback(page) {
+async function startPlayback(page, source = "atlas") {
   // A Story return can restore its Route Point card. Close that card through
   // the user control before using the restored Journey card's Playback entry.
   const context = page.locator(".living-atlas__route-point-context");
   if (await context.isVisible()) {
     await context.locator("[data-route-point-context-close]").click();
     await context.waitFor({ state: "detached" });
+  }
+  if (source === "story") {
+    await page.locator(".living-atlas__active-actions button").first().click();
+    await page.locator('.journey-story [data-story-primary-playback="quick-recap"]').click();
+    await page.locator('.journey-playback[data-playback-mode="quick-recap"]').waitFor({ state: "visible" });
+    return;
   }
   const play = page.locator(".living-atlas__active-play");
   await play.click();
@@ -504,6 +510,40 @@ async function startPlayback(page) {
   }
   await page.locator('.journey-playback[data-playback-mode="full"]').waitFor({ state: "visible" });
   await page.locator(".journey-playback__tempo select").selectOption("immersive");
+}
+
+async function reachPlaybackVideo(page, complete = false) {
+  await page.locator(".journey-playback__tempo select").selectOption("fast");
+  await page.waitForFunction((id) => {
+    const stage = document.querySelector(".journey-playback .playback-media-presentation");
+    return stage?.getAttribute("data-presented-asset") === id
+      && stage.getAttribute("data-media-presentation") === "settled";
+  }, videoId, { timeout: 60_000 });
+  if (complete) {
+    await page.locator('.journey-playback__controls button[aria-label="重新播放"]')
+      .waitFor({ state: "attached", timeout: 60_000 });
+  } else {
+    await page.locator('.journey-playback__controls button[aria-label="暂停播放"]')
+      .evaluate((button) => button.click());
+    await page.locator(".journey-playback.is-paused").waitFor();
+  }
+}
+
+async function expectAtlasReturn(page, mobile = false) {
+  await page.locator(".journey-playback").waitFor({ state: "detached" });
+  const selection = mobile ? ".mobile-v2__journey-chip strong"
+    : '.living-atlas__journey-rail button[aria-current="true"] strong';
+  await page.waitForFunction(({ selection, mobile, title }) => {
+    const active = document.querySelector(mobile ? ".mobile-v2__journey-chip" : ".living-atlas__active");
+    return document.querySelector(selection)?.textContent === title && active && !active.hidden && !active.inert;
+  }, { selection, mobile, title: journey.title }, { timeout: 10_000 });
+  const returned = await page.evaluate((selection) => ({
+    selectedJourney: document.querySelector(selection)?.textContent,
+    readers: document.querySelectorAll(".journey-story, .journey-stream, .journey-book, .journey-reader-loading, .mobile-v2__sheet, .journey-playback").length,
+    playingMedia: [...document.querySelectorAll("audio, video")].filter((node) => !node.paused && !node.ended).length,
+  }), selection);
+  assert.deepEqual(returned, { selectedJourney: journey.title, readers: 0, playingMedia: 0 });
+  return returned;
 }
 
 async function recordArrivalProjection(page) {
@@ -607,9 +647,8 @@ async function waitForCenteredStop(page, step, point) {
 }
 
 await runLane("playback-manual-camera", async () => {
-  // One real Atlas fixture crosses Story video, fullscreen, Full Playback,
-  // and the Playback return. The selected Route Point and one visible video
-  // must survive every ownership change.
+  // Only a reader that actually launched Playback should receive the last
+  // presented video. Reopen Story after verifying the old video stopped.
   {
     const { page, errors } = await open();
     try {
@@ -666,10 +705,18 @@ await runLane("playback-manual-camera", async () => {
         && document.querySelector(".journey-playback")?.dataset.playbackStep === "7");
       const playback = await visibleVideo(page, ".journey-playback", videoId);
       await page.locator(".journey-playback__close").click();
+      const atlas = await expectAtlasReturn(page);
+
+      // Reopen Story explicitly. Its recap may use a different plan, so
+      // identify the video by its settled asset, independently of step order.
+      await startPlayback(page, "story");
+      await reachPlaybackVideo(page);
+      await page.locator(".journey-playback__close").click();
       await page.locator(".journey-playback").waitFor({ state: "detached" });
       await page.locator(".journey-story").waitFor({ state: "visible" });
       assert.equal(await osaka.getAttribute("aria-pressed"), "true", "Playback returned to another Route Point");
       const returnedStory = await visibleVideo(page, ".journey-story__media", videoId);
+      assert.equal(returnedStory.paused, true, "returned Story started playing without user input");
       const playButton = page.locator('.journey-story__media-nav button[aria-label="自动浏览当前媒体"]');
       const reachable = await playButton.evaluate((button) => {
         const rect = button.getBoundingClientRect();
@@ -686,44 +733,24 @@ await runLane("playback-manual-camera", async () => {
       }, { id: videoId, before: returnTime }, { polling: "raf", timeout: 8_000 });
       assert.deepEqual(errors, []);
       reports.push({ mode: "story-fullscreen-playback-video-return", routePointId: points[2].id,
-        initialStory, fullscreen, inlineReturn, oldStoryStopped, osakaStop, playback,
+        initialStory, fullscreen, inlineReturn, oldStoryStopped, osakaStop, playback, atlas,
         returnedStory, playControlReachable: reachable });
     } finally { await page.close(); }
   }
 
-  // #245: manual exit returns to the committed media, while natural completion
-  // returns to the whole Journey even after presenting media.
-  for (const ending of ["manual-exit-on-media", "completed"]) {
+  // #245: only Story-originated Escape restores the committed media. A card
+  // exit and natural completion leave the selected Journey on the globe.
+  for (const ending of ["manual-exit-on-media", "story-exit-on-media", "completed"]) {
     const { page, errors } = await open();
     try {
-      await startPlayback(page);
-      await page.locator(".journey-playback__tempo select").selectOption("fast");
-      await page.waitForFunction((id) => {
-        const stage = document.querySelector(".journey-playback .playback-media-presentation");
-        return stage?.getAttribute("data-presented-asset") === id
-          && stage.getAttribute("data-media-presentation") === "settled";
-      }, videoId, { timeout: 60_000 });
-      if (ending === "completed") {
-        await page.locator('.journey-playback__controls button[aria-label="重新播放"]')
-          .waitFor({ state: "attached", timeout: 60_000 });
-      } else {
-        await page.locator('.journey-playback__controls button[aria-label="暂停播放"]')
-          .evaluate((button) => button.click());
-        await page.locator(".journey-playback.is-paused").waitFor();
-      }
+      await startPlayback(page, ending === "story-exit-on-media" ? "story" : "atlas");
+      await reachPlaybackVideo(page, ending === "completed");
       await page.keyboard.press("Escape");
-      await page.locator(".journey-playback").waitFor({ state: "detached" });
       let returned;
-      if (ending === "completed") {
-        await page.locator(".journey-story").waitFor({ state: "detached" });
-        returned = await page.waitForFunction((title) => {
-          const selected = Array.from(document.querySelectorAll(".living-atlas__journey-rail button"))
-            .find((button) => button.textContent?.includes(title));
-          const active = document.querySelector(".living-atlas__active");
-          return selected?.getAttribute("aria-current") === "true" && active && !active.inert
-            ? { surface: "atlas", selectedJourney: title } : false;
-        }, journey.title, { timeout: 10_000 }).then((handle) => handle.jsonValue());
+      if (ending !== "story-exit-on-media") {
+        returned = await expectAtlasReturn(page);
       } else {
+        await page.locator(".journey-playback").waitFor({ state: "detached" });
         await page.locator(".journey-story").waitFor({ state: "visible" });
         returned = await page.waitForFunction(({ id, pointId }) => {
           const current = document.querySelector('.journey-story [data-media-page="current"]')
@@ -743,6 +770,23 @@ await runLane("playback-manual-camera", async () => {
       }
       assert.deepEqual(errors, []);
       reports.push({ mode: `playback-return:${ending}`, returned });
+    } finally { await page.close(); }
+  }
+
+  // Direct sheet playback must not launch the preferred reader on exit.
+  for (const [mode, reader, exit] of [["quick-recap", "stream", "tap"], ["full", "book-3d", "Escape"]]) {
+    const { page, errors } = await open({ mobile: true, reduced: true, reader });
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator(".mobile-v2__journey-chip").tap();
+      await page.locator(`.mobile-v2__sheet [data-playback-mode-option="${mode}"]`).tap();
+      const overlay = page.locator(`.journey-playback[data-playback-mode="${mode}"]`);
+      await overlay.waitFor({ state: "visible", timeout: 8_000 });
+      if (exit === "tap") await overlay.locator(".journey-playback__close").tap();
+      else await page.keyboard.press("Escape");
+      const returned = await expectAtlasReturn(page, true);
+      assert.deepEqual(errors, []);
+      reports.push({ mode: `mobile-sheet:${mode}:${exit}`, reader, returned });
     } finally { await page.close(); }
   }
 
@@ -930,11 +974,8 @@ await runLane("playback-manual-camera", async () => {
         && document.querySelector(".journey-playback")?.dataset.playbackPresentationHold === "none",
       imageId, { timeout: 15_000 });
       await page.locator('.journey-playback__close').click();
-      await page.locator(".journey-playback").waitFor({ state: "detached" });
-      await page.waitForFunction((asset) => Boolean(document.querySelector(
-        `.journey-story [data-media-page="current"][data-media-page-id="${asset}"]`)), imageId,
-      { timeout: 8_000 });
-      reports.push({ mode: "detail", returnAndBack: returned, storyAsset: imageId });
+      const atlas = await expectAtlasReturn(page);
+      reports.push({ mode: "detail", returnAndBack: returned, lastPresentedAsset: imageId, atlas });
     } finally { await page.close(); }
   }
 
@@ -1014,20 +1055,11 @@ await runLane("playback-manual-camera", async () => {
         && document.querySelector(`[data-presented-asset="${asset}"]`)?.getAttribute("data-media-presentation") === "settled",
       imageId, { timeout: 15_000 });
       await page.locator(".journey-playback__close").click();
-      await page.locator(".journey-story").waitFor({ state: "visible" });
-      await page.waitForFunction(({ routePointId, assetId }) => {
-        const selected = document.querySelector(
-          `.journey-story__route-points button[data-route-point-id="${routePointId}"]`,
-        );
-        const media = document.querySelector(
-          `.journey-story [data-media-page="current"][data-media-page-id="${assetId}"]`,
-        );
-        return selected?.getAttribute("aria-pressed") === "true" && Boolean(media);
-      }, { routePointId: points[1].id, assetId: imageId }, { timeout: 8_000 });
+      const atlas = await expectAtlasReturn(page);
       assert.deepEqual(errors, []);
       reports.push({ mode: "detail-long-haul-arrival-gate", pendingSamples: gateTrace.pending.length,
         heldProgress: [Math.min(...fractions), Math.max(...fractions)], centered, image,
-        scrubTarget, scrubPending, returnedRoutePointId: points[1].id });
+        scrubTarget, scrubPending, lastPresentedAsset: imageId, atlas });
     } finally { await page.close(); }
   }
 

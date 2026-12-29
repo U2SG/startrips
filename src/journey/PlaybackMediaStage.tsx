@@ -327,7 +327,9 @@ export function PlaybackMediaStage(props: Props) {
   // The opening still is the same picture in the same aperture, so a wait over
   // it is a wait over media, not over an empty stage.
   const framed = hasFrame || Boolean(props.entersFromOpening);
-  const waiting = !failed && ((pending && !moving) || props.buffering);
+  // Keep the retained photo clean through a normal handoff. The overlay
+  // already announces a prolonged photo wait after its decode grace period.
+  const waiting = !failed && ((pending && !moving && (!framed || isVideo)) || props.buffering);
   return (
     <div className="journey-playback__media playback-media-presentation"
       data-media-presentation={failed ? "error" : moving ? "moving" : pending ? "waiting" : "settled"}
@@ -341,7 +343,7 @@ export function PlaybackMediaStage(props: Props) {
           <div key={`peek:${peek.asset.id}`} className="playback-media-presentation__peek"
             data-sequence-peek-depth={depth} data-media-asset={peek.asset.id}
             style={{ transform: props.reduceMotion ? mediaStackRest(depth) : mediaStackReveal(depth, 0.16), opacity: mediaStackOpacity(depth) }}>
-            <img src={peek.url} alt="" aria-hidden="true" draggable={false} />
+            <img src={peek.url} decoding="async" fetchPriority="low" alt="" aria-hidden="true" draggable={false} />
           </div>
         );
       })}
@@ -393,7 +395,7 @@ export function PlaybackMediaStage(props: Props) {
             }}>
             {slot?.frame ? <RetainedVideoFrame frame={slot.frame} /> : slot?.asset.mimeType.startsWith("image/") ? (
               <img key={slot.asset.id} ref={(element) => { images.current[index] = element; }}
-                src={slot.url} alt={slot.asset.fileName}
+                src={slot.url} decoding="async" alt={slot.asset.fileName}
                 onLoad={() => { if (ownsTarget) setNativeRevision((value) => value + 1); }}
                 onError={() => { if (ownsTarget && requestKeyRef.current === requestKey) unavailable(); }} />
             ) : slot && videoElement ? cloneElement(videoElement, {

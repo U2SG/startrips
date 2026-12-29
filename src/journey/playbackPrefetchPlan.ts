@@ -121,17 +121,19 @@ export function planPrefetchWindow(input: {
   let coveredDurationMs = 0;
   let lastStepIndex = stepIndex;
   let reachedAssetAhead = false;
+  let elapsedMs = 0;
   for (let index = stepIndex + 1; index < stepCount; index += 1) {
     if (assetIds.length >= maxAssets) break;
     const stepAssetIds = assetIdsForStep(index);
     const stepMs = Math.max(0, durationForStep(index));
-    const fitsBudget = coveredDurationMs + stepMs <= budgetMs;
-    // The next step that shows an asset is always reached, even when the beats
-    // in between are longer than the whole budget: the director holds on that
-    // asset, so leaving it unread would stall playback rather than pace it.
-    const reachesNextAsset = !reachedAssetAhead && stepAssetIds.length > 0;
-    if (!fitsBudget && !reachesNextAsset) break;
-    coveredDurationMs += stepMs;
+    elapsedMs += stepMs;
+    if (elapsedMs > budgetMs) {
+      if (reachedAssetAhead) break;
+      // Travel, notes and empty stops may outlast the entire budget. Keep
+      // looking for the next visible asset, but don't extend an empty tail.
+      if (stepAssetIds.length === 0) continue;
+    }
+    coveredDurationMs = elapsedMs;
     lastStepIndex = index;
     if (stepAssetIds.length > 0) {
       reachedAssetAhead = true;

@@ -2551,6 +2551,28 @@ async function verifyFinalAcceptanceMobileFlow() {
         await locator.click();
       }
     };
+    const exitCardPlayback = async (journey, viaEscape) => {
+      const overlay = page.locator(".journey-playback");
+      // Retain the nodes so an unmounted soundtrack cannot escape the check.
+      const media = await overlay.evaluateHandle((root) => [...root.querySelectorAll("audio, video")]);
+      if (viaEscape) await page.keyboard.press("Escape");
+      else await activateControl(overlay.locator('button[aria-label="退出播放"]'), "close over-budget Full Playback");
+      await overlay.waitFor({ state: "detached", timeout: 5_000 });
+      const open = page.getByRole("button", { name: `打开旅程：${journey.title}`, exact: true }).first();
+      await prepareControl(open, "returned Journey card");
+      const state = await media.evaluate((previous) => ({
+        readers: document.querySelectorAll(".journey-story, .journey-stream, .journey-book, .journey-reader-loading, .journey-playback").length,
+        playingMedia: [...previous, ...document.querySelectorAll("audio, video")]
+          .filter((node) => !node.paused && !node.ended).length,
+        historyLengthAfter: window.history.length,
+        selectedTitle: document.querySelector('.living-atlas__journey-rail button[aria-current="true"] strong')?.textContent,
+      }));
+      await media.dispose();
+      if (state.readers || state.playingMedia || state.selectedTitle !== journey.title) {
+        throw new Error(`Playback did not release to the selected Journey: ${JSON.stringify(state)}`);
+      }
+      return state;
+    };
     const enterStoryQuickRecap = async (touch) => {
       const primary = page.locator('.journey-story [data-story-primary-playback="quick-recap"]');
       await pressStoryPlayback(primary, "Story Quick Recap primary control", touch);
@@ -3275,6 +3297,9 @@ async function verifyFinalAcceptanceMobileFlow() {
       await page.waitForFunction(() => Boolean(
         document.querySelector('.journey-story [data-media-page="current"][data-media-page-id="fa-image-2"]'),
       ), null, { timeout: 5_000 });
+      if (await mobileAutobrowse.getAttribute("aria-pressed") !== "false") {
+        throw new Error("Mobile Story started browsing after Quick Recap exit");
+      }
       results.push({ name: `story-quick-recap-touch-${viewportLabel}`, playbackOwned: true,
         returnedAsset: "fa-image-2", localAutobrowseLabeled: true, failed: false });
       await activateControl(page.locator(".journey-story__close"), "story close control");
@@ -3347,11 +3372,9 @@ async function verifyFinalAcceptanceMobileFlow() {
       if (!overBudgetPlaybackTitle?.includes(overBudgetJourney.title)) {
         throw new Error(`Explicit Full Playback started the wrong Journey: ${overBudgetPlaybackTitle ?? "missing"}`);
       }
-      await activateControl(
-        overBudgetPlayback.locator('button[aria-label="退出播放"]'),
-        "close over-budget Full Playback",
-      );
-      await overBudgetPlayback.waitFor({ state: "detached", timeout: 5_000 });
+      await exitCardPlayback(overBudgetJourney, false);
+      await pressStoryPlayback(page.locator(".living-atlas__active-actions button").first(),
+        "Open Story explicitly after over-budget Full Playback", false);
       const overBudgetReturnedStory = page.locator(".journey-story");
       await overBudgetReturnedStory.waitFor({ state: "visible", timeout: 5_000 });
       await page.waitForFunction(() => Boolean(
@@ -3977,9 +4000,26 @@ async function verifyFinalAcceptanceMobileFlow() {
       await page.waitForFunction(() => (
         document.querySelector(".journey-playback")?.getAttribute("data-playback-presentation-hold") === "none"
       ), null, { timeout: 5_000 });
-      await page.keyboard.press("Escape");
-      await page.locator(".journey-playback").waitFor({ state: "detached" });
+      const cardReturn = await exitCardPlayback(targetJourney, true);
+      if (cardReturn.historyLengthAfter !== historyLengthBeforePlaybackReturn) {
+        throw new Error(`Atlas Playback return changed browser history: ${JSON.stringify(cardReturn)}`);
+      }
+      results.push({ name: "atlas-full-playback-return", advance: playbackReturnAdvance, ...cardReturn, failed: false });
+
+      // Only a fresh user action opens Story. Verify its own playback restores
+      // the committed photograph, keyboard focus and a stopped transport.
+      await pressStoryPlayback(page.locator(".living-atlas__active-actions button").first(),
+        "Open Story explicitly after closing card Playback", false);
       const returnedStory = page.locator(".journey-story");
+      await returnedStory.waitFor({ state: "visible", timeout: 5_000 });
+      if (!await returnedStory.locator('.journey-story__media-autobrowse').isVisible()) {
+        throw new Error("Desktop Story local autoplay is not a visible secondary action");
+      }
+      await enterStoryQuickRecap(false);
+      await commitQuickRecapReturnFrame(false);
+      const historyLengthBeforeStoryReturn = await page.evaluate(() => window.history.length);
+      await activateControl(page.locator('.journey-playback button[aria-label="退出播放"]'),
+        "close Story Quick Recap after pointer entry");
       await returnedStory.waitFor({ state: "visible", timeout: 5_000 });
       await page.waitForFunction(() => Boolean(
         document.querySelector('.journey-story [data-media-page="current"][data-media-page-id="fa-image-2"]'),
@@ -3996,34 +4036,24 @@ async function verifyFinalAcceptanceMobileFlow() {
         return {
           currentAssetId: story?.querySelector('[data-media-page="current"]')?.getAttribute("data-media-page-id") ?? null,
           focusInsideVisibleStoryControl: Boolean(activeVisible),
+          autobrowse: story?.querySelector(".journey-story__media-autobrowse")?.getAttribute("aria-pressed"),
           historyLengthBefore,
           historyLengthAfter: window.history.length,
           playingMedia: media.filter((element) => !element.paused && !element.ended).length,
           playbackStillMounted: Boolean(document.querySelector(".journey-playback")),
         };
-      }, historyLengthBeforePlaybackReturn);
+      }, historyLengthBeforeStoryReturn);
       if (
         playbackReturnState.currentAssetId !== "fa-image-2"
         || !playbackReturnState.focusInsideVisibleStoryControl
+        || playbackReturnState.autobrowse !== "false"
         || playbackReturnState.historyLengthAfter !== playbackReturnState.historyLengthBefore
         || playbackReturnState.playingMedia !== 0
         || playbackReturnState.playbackStillMounted
       ) {
         throw new Error(`Story Playback return handoff failed: ${JSON.stringify(playbackReturnState)}`);
       }
-      results.push({ name: "story-full-playback-return", advance: playbackReturnAdvance, ...playbackReturnState, failed: false });
-      if (!await returnedStory.locator('.journey-story__media-autobrowse').isVisible()) {
-        throw new Error("Desktop Story local autoplay is not a visible secondary action");
-      }
-      await enterStoryQuickRecap(false);
-      await commitQuickRecapReturnFrame(false);
-      await activateControl(page.locator('.journey-playback button[aria-label="退出播放"]'),
-        "close Story Quick Recap after pointer entry");
-      await returnedStory.waitFor({ state: "visible", timeout: 5_000 });
-      await page.waitForFunction(() => Boolean(
-        document.querySelector('.journey-story [data-media-page="current"][data-media-page-id="fa-image-2"]'),
-      ), null, { timeout: 5_000 });
-      results.push({ name: `story-quick-recap-pointer-${viewportLabel}`, playbackOwned: true,
+      results.push({ name: `story-quick-recap-pointer-${viewportLabel}`, playbackOwned: true, ...playbackReturnState,
         returnedAsset: "fa-image-2", localAutobrowseLabeled: true, failed: false });
       await activateControl(returnedStory.locator(".journey-story__close"), "returned Story close control");
       await returnedStory.waitFor({ state: "detached" });

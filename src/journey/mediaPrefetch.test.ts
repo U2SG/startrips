@@ -186,6 +186,37 @@ describe("decodeImageUrl (#11)", () => {
     }
   });
 
+  it("cancels a pending fallback load without detaching a settled consumer of the same URL", async () => {
+    const controller = new AbortController();
+    const images: Array<{
+      onload: (() => void) | null;
+      onerror: (() => void) | null;
+      removeAttribute: () => void;
+    }> = [];
+    vi.stubGlobal("Image", class {
+      onload = null;
+      onerror = null;
+      removeAttribute = vi.fn();
+      constructor() { images.push(this); }
+    });
+    try {
+      const loaded = decodeImageUrl("url", controller.signal);
+      const pending = decodeImageUrl("url", controller.signal);
+      images[0].onload?.();
+      await loaded;
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      await expect(decodeImageUrl("url", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+      expect(images).toHaveLength(2);
+      expect(images[0].removeAttribute).not.toHaveBeenCalled();
+      expect(images[1].removeAttribute).toHaveBeenCalledWith("src");
+      expect(images[1].onload).toBeNull();
+      expect(images[1].onerror).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("falls back to load events when decode is missing", async () => {
     const originalImage = globalThis.Image;
     let triggerLoad: (() => void) | undefined;

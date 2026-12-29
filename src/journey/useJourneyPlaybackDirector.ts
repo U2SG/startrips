@@ -331,10 +331,8 @@ export function useJourneyPlaybackDirector(
   }, [advanceNarrativeIntent]);
   const exit = useCallback(() => advanceNarrativeIntent(() => transition({ type: "exit" })), [advanceNarrativeIntent, transition]);
 
-  // The single place a step becomes a number of milliseconds: the injected
-  // resolver when it answers, the tempo profile otherwise. The timer below and
-  // #197's prefetch window both read durations through this, so the window is
-  // always planned against the beats that actually play.
+  // Resolve the live timer with the same inputs as the elapsed-time plan.
+  // Prefetch reads its already resolved durations directly from that plan.
   const durationForStep = useCallback((target: PlaybackStep) => {
     const current = journeyRef.current;
     if (!current) return 0;

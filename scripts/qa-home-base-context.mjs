@@ -746,20 +746,15 @@ await runLane("home-base-context", async () => {
   await page.locator(".living-atlas__playback-mode-menu button", { hasText: "完整播放" }).first().click();
   await page.locator(".journey-playback").waitFor({ state: "visible", timeout: 20_000 });
   const duringPlayback = await page.locator("[data-home-base-context]").count();
-  // ST-065 only proves Playback ownership. Escape dismissal is a separate
-  // release-candidate regression family (#356), so close through Playback's
-  // explicit product control rather than coupling this lane to that contract.
+  // The Journey card launched Playback. Close must release the globe without
+  // opening a reader or restoring the previously dismissed Home context.
   await page.locator('.journey-playback button[aria-label="退出播放"]').click();
   await page.locator(".journey-playback").waitFor({ state: "detached", timeout: 20_000 });
-  const returnedStory = page.locator(".journey-story");
-  if (await returnedStory.isVisible()) {
-    await returnedStory.locator(".journey-story__close").click();
-    await returnedStory.waitFor({ state: "detached", timeout: 10_000 });
-  }
+  const readers = await page.locator(".journey-story, .journey-stream, .journey-book, .journey-reader-loading").count();
   const afterPlayback = await page.locator("[data-home-base-context]").count();
-  record("Playback owns the Atlas while it runs and Home context does not auto-return", {
-    duringPlayback, afterPlayback,
-  }, duringPlayback === 0 && afterPlayback === 0);
+  record("Playback releases the Atlas without reopening Home context or a reader", {
+    duringPlayback, afterPlayback, readers,
+  }, duringPlayback === 0 && afterPlayback === 0 && readers === 0);
 
   // Rewind to the earliest dated Journey while globe focus owns the composition.
   // That date falls inside the historical Guangzhou Home period. The same marker

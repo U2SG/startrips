@@ -48,6 +48,7 @@ import {
   committedPlaybackPosition,
   playbackCameraTargetForStep,
   playbackCameraTargetKey,
+  playbackMediaByChapter,
   playbackMediaForPoint,
   playbackMediaForStep,
   playbackHoldTargetMedia,
@@ -58,6 +59,7 @@ import {
   routePointChapterDensity,
   type CommittedPlaybackPosition,
   type PlaybackCameraTarget,
+  type PlaybackJourney,
   type PlaybackStep,
 } from "./journeyPlayback";
 import { includePlaybackPrefetchHoldTarget, planPrefetchWindow, prefetchDispatchDecision, readyMsAheadForTempo } from "./playbackPrefetchPlan";
@@ -96,7 +98,7 @@ import {
 } from "../motion/audioAtmosphere";
 import { prefersReducedMotion } from "../motion/preferences";
 import type { Journey, JourneyMediaAsset, JourneyRoute } from "./types";
-import type { PlaybackReturnReason } from "./playbackReturn";
+import type { PlaybackEntrySource, PlaybackReturnReason } from "./playbackReturn";
 import {
   createPlaybackMediaLifecycleActor,
   playbackLifecycleDecodeReadiness,
@@ -191,7 +193,7 @@ export function JourneyPlaybackDenseNavigator({
  * camera target callback so the globe is never remounted.
  */
 export function JourneyPlaybackOverlay({
-  journey,
+  journey: sourceJourney,
   onClose,
   onCameraTargetChange,
   cameraFollowing,
@@ -213,11 +215,11 @@ export function JourneyPlaybackOverlay({
   playbackRoute,
   projectedMarker,
   initialCover,
-  fromMobileSheet = false,
+  entrySource,
 }: {
   initialCover?: MemoryFrame;
   projectedMarker?: PlaybackMarker;
-  fromMobileSheet?: boolean;
+  entrySource?: PlaybackEntrySource;
   journey: Journey | null;
   playbackRoute?: Pick<JourneyRoute, "points" | "segmentProvenance"> | null;
   onClose: (handoff: { reason: PlaybackReturnReason; position: CommittedPlaybackPosition | null }) => void;
@@ -248,9 +250,18 @@ export function JourneyPlaybackOverlay({
   statusMessage?: string | null;
   homeNarrativeContext?: HomeNarrativeContext | null;
 }) {
+  // Keep Quick Recap's projected order. For full playback group once per
+  // journey revision, not on every frame handoff or decode notification.
+  const journey = useMemo<PlaybackJourney | null>(() => {
+    const source: PlaybackJourney | null = sourceJourney;
+    return !source || source.chapterMedia ? source : {
+      ...source, chapterMedia: playbackMediaByChapter(source),
+    };
+  }, [sourceJourney]);
   // #194: the one product-level compact-mobile answer, published as an
   // attribute so journey-playback.css never states a breakpoint of its own.
   const compactMobileLayout = useCompactMobileLayout();
+  const fromMobileSheet = entrySource === "mobile-sheet";
   const overlayRef = useRef<HTMLDivElement>(null);
   const audioReactiveReducedMotion = reduceMotion ?? prefersReducedMotion();
   const locate = cameraFollowing !== false && !audioReactiveReducedMotion
@@ -430,7 +441,7 @@ export function JourneyPlaybackOverlay({
     const position = committedPositionRef.current;
     const root = overlayRef.current;
     const beat = director.step;
-    if ((fromMobileSheet || toGlobe) && locate && root?.parentElement && journey
+    if ((entrySource === "atlas" || fromMobileSheet || toGlobe) && locate && root?.parentElement && journey
       && (beat?.kind === "stop" || beat?.kind === "media")) {
       const point = journey.routePoints[beat.pointIndex];
       const frame = visibleFrame(root);
@@ -441,7 +452,7 @@ export function JourneyPlaybackOverlay({
     }
     exit();
     onClose({ reason, position });
-  }, [director.completed, director.step, exit, fromMobileSheet, journey, locate, mediaSource, onClose]);
+  }, [director.completed, director.step, entrySource, exit, fromMobileSheet, journey, locate, mediaSource, onClose]);
   const requestClose = useCallback(() => closePlayback(false), [closePlayback]);
   useMobileSurfaceHistory(compactMobileLayout && fromMobileSheet, "journey-playback", requestClose);
   const [mediaReads, setMediaReads] = useState<Record<string, MediaRead>>(() => {
@@ -485,10 +496,21 @@ export function JourneyPlaybackOverlay({
       isImage: asset.mimeType.startsWith("image/"),
       initialRead: mediaReadsRef.current[assetId],
     }, readMedia);
+    // A new intent or a warmed thumbnail alone changes neither the displayed
+    // read nor the decode gate. Only publish what the presentation consumes.
+    let previous: PlaybackMediaLifecycleSnapshot | undefined;
     actor.subscribe((snapshot) => {
       if (journeyIdRef.current !== journey.id) return;
-      setMediaLifecycleSnapshots((current) => ({ ...current, [assetId]: snapshot }));
       const read = playbackLifecycleMediaRead(snapshot);
+      const readChanged = !previous || previous.context.read !== snapshot.context.read
+        || previous.context.error !== snapshot.context.error
+        || playbackLifecycleMediaRead(previous)?.status !== read?.status;
+      if (!readChanged && previous
+        && playbackLifecycleDecodeReadiness(previous)?.status === playbackLifecycleDecodeReadiness(snapshot)?.status
+        && previous.context.decodeError === snapshot.context.decodeError) return;
+      previous = snapshot;
+      setMediaLifecycleSnapshots((current) => ({ ...current, [assetId]: snapshot }));
+      if (!readChanged) return;
       if (read?.status === "ready") onMediaReadCacheChange?.(journey.id, assetId, read);
       else if (snapshot.matches("failed")) onMediaReadCacheChange?.(journey.id, assetId, null);
       setMediaReads((current) => {
@@ -733,31 +755,24 @@ export function JourneyPlaybackOverlay({
   // Prefetch must share the director's session-frozen topology. Rebuilding from
   // live Home context here would create a second step index space when Home
   // hydration resolves after Playback has already started.
-  const playbackSteps = director.steps;
-  const { durationForStep } = director;
+  const segments = director.plan?.segments;
   const prefetchAssetIds = useMemo(() => {
-    if (!journey) return [] as string[];
+    if (!journey || !segments) return [];
     const prefetchWindow = planPrefetchWindow({
-      stepCount: playbackSteps.length,
+      stepCount: segments.length,
       stepIndex: director.stepIndex,
       budgetMs: readyMsAheadForTempo(director.tempo),
-      durationForStep: (index) => {
-        const step = playbackSteps[index];
-        return step ? durationForStep(step) : 0;
-      },
+      durationForStep: (index) => segments[index].durationMs,
       assetIdsForStep: (index) => {
-        const step = playbackSteps[index];
-        if (step?.kind !== "media") return [];
-        const asset = playbackMediaForPoint(journey, step.pointIndex)[step.mediaIndex];
-        return asset ? [asset.id] : [];
+        const id = segments[index].assetId;
+        return id ? [id] : [];
       },
     });
-    // The asset the director may hold on is prepared even when the beats
-    // leading to it are longer than the whole budget — a video-first chapter
-    // must never leave its first image unread while the stop phase waits.
-    const holdTarget = playbackHoldTargetMedia(journey, playbackSteps[director.stepIndex]);
+    // An arrival has no segment asset, but may wait on the first photo
+    // even when a video precedes it.
+    const holdTarget = playbackHoldTargetMedia(journey, director.step);
     return includePlaybackPrefetchHoldTarget(prefetchWindow.assetIds, holdTarget?.id ?? null);
-  }, [director.stepIndex, director.tempo, durationForStep, journey, playbackSteps]);
+  }, [director.step, director.stepIndex, director.tempo, journey, segments]);
   // The window is a plain array; the effects below key off its contents so
   // they do not churn per render.
   const prefetchKey = prefetchAssetIds.join(",");
@@ -1398,7 +1413,7 @@ export function JourneyPlaybackOverlay({
       const asset = chapterMedia[mediaIndex];
       const read = asset ? mediaReads[asset.id] : null;
       if (!asset || read?.status !== "ready") return [];
-      const url = asset.mimeType.startsWith("image/") ? read.url : read.preview?.url;
+      const url = read.preview?.url ?? (asset.mimeType.startsWith("image/") ? read.url : undefined);
       return url ? [{ asset, url }] : [];
     })
     : undefined;
