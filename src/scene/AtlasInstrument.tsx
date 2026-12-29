@@ -75,6 +75,7 @@ export function AtlasInstrument({ login, ready, reduceMotion }: {
       if (signal.aborted) return;
       events.abort();
       window.clearTimeout(timeout);
+      still.removeAttribute("src");
       film.pause();
       film.removeAttribute("src");
       film.load();
