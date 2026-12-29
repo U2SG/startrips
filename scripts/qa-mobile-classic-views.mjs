@@ -137,7 +137,7 @@ try {
     }
     // CI image capture may outlast the action timeout under software WebGL.
     // The focus, asset and paint checks above keep their original deadlines.
-    await page.screenshot({ path: `${output}/${view}.png`, timeout: 20_000 });
+    await page.screenshot({ path: `${output}/${view}.png`, timeout: 45_000 });
     results.push({ view, ...geometry, fullscreenReturnFocus: true });
     await cycleClassicView();
   }

@@ -332,6 +332,25 @@ describe("planPrefetchWindow", () => {
     expect(window.lastStepIndex).toBe(1);
   });
 
+  it("warms exactly the next photo across long travel and empty stops, without extending a bare tail", () => {
+    const gap: PrefetchStep[] = [
+      { durationMs: 2_400, assetIds: ["shown"] },
+      { durationMs: 800, assetIds: [] },
+      { durationMs: 4_000, assetIds: [] },
+      { durationMs: 900, assetIds: [] },
+    ];
+    expect(planFor(gap, 0, 1_000)).toEqual({
+      assetIds: ["shown"], lastStepIndex: 1, coveredDurationMs: 800,
+    });
+    expect(planFor([
+      ...gap,
+      { durationMs: 2_000, assetIds: ["next"] },
+      { durationMs: 500, assetIds: ["later"] },
+    ], 0, 1_000)).toEqual({
+      assetIds: ["shown", "next"], lastStepIndex: 4, coveredDurationMs: 7_700,
+    });
+  });
+
   it("returns nothing for an index outside the plan", () => {
     const steps = imageJourneySteps("standard", 1, 3);
     expect(planFor(steps, steps.length, 6_200).assetIds).toEqual([]);

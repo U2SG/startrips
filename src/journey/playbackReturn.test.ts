@@ -163,7 +163,7 @@ describe("playback return handoff", () => {
     }
   });
 
-  it("returns direct mobile playback to the globe without changing desktop or Story exits", () => {
+  it("restores only a Story entry even if direct playback remembers the last Story photo", () => {
     const committedPosition = { journeyId: journey.id, routePointId: "point-a", assetId: "asset-a" };
     const exit = (source: typeof entry.source, currentIntentRevision = 7) => resolvePlaybackReturn({
       entry: capturePlaybackEntry({ ...entry, source }),
@@ -172,11 +172,13 @@ describe("playback return handoff", () => {
       currentIntentRevision,
       journeys: [journey],
     });
-    expect(exit("mobile-sheet")).toMatchObject({
-      surface: "atlas", reason: "exited", journeyId: journey.id, storySnapState: "closed", assetId: null,
-    });
-    expect(exit("mobile-sheet", 8)).toBeNull();
-    expect(exit("atlas")).toMatchObject({ surface: "story", ...committedPosition });
+    for (const source of ["atlas", "mobile-sheet"] as const) {
+      expect(exit(source)).toEqual({
+        surface: "atlas", reason: "exited", fallbackReason: "none", journeyId: journey.id,
+        storySnapState: "closed", routePointId: null, assetId: null,
+      });
+      expect(exit(source, 8)).toBeNull();
+    }
     expect(exit("story")).toMatchObject({ surface: "story", ...committedPosition });
   });
 

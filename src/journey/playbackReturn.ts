@@ -94,9 +94,9 @@ export function resolvePlaybackReturn({
     };
   }
 
-  // Direct playback from the phone's Journey sheet is a round trip from
-  // the globe. Preserve that origin even if the viewport changes mid-run.
-  if (reason === "completed" || reason === "globe" || entry.source === "mobile-sheet") {
+  // A past Story observation is a position, not a request to open a reader.
+  // Only an explicit exit from a run started in Story restores that reader.
+  if (reason !== "exited" || entry.source !== "story") {
     return {
       surface: "atlas",
       reason,

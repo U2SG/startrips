@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createActor, fromPromise } from "xstate";
 import {
+  createPlaybackMediaLifecycleActor,
   playbackLifecycleDecodeReadiness,
   playbackLifecycleGate,
   playbackLifecycleMediaRead,
@@ -165,6 +166,38 @@ describe("playbackMediaLifecycle", () => {
     await settle();
     expect(playbackLifecycleDecodeReadiness(actor.getSnapshot())).toBeUndefined();
     actor.stop();
+  });
+
+  it("detaches the outstanding preview and original on seek or exit", async () => {
+    const detached: string[] = [];
+    const pending = deferred<void>();
+    vi.stubGlobal("Image", class {
+      src = "";
+      decode() { return pending.promise; }
+      removeAttribute(name: string) {
+        if (name === "src") detached.push(this.src);
+      }
+    });
+    const actor = createPlaybackMediaLifecycleActor({ assetId: "asset", isImage: true }, async () =>
+      signed("original", 90_000, {
+        url: "preview", expiresAt: new Date(NOW + 90_000).toISOString(),
+        mimeType: "image/jpeg", width: 640, height: 360,
+      }));
+    try {
+      actor.start();
+      actor.send(prepare(1));
+      await settle();
+      actor.send({ type: "RELEASE" });
+      expect(detached.sort()).toEqual(["original", "preview"]);
+      actor.send(prepare(2));
+      actor.stop();
+      expect(detached.sort()).toEqual(["original", "original", "preview", "preview"]);
+      pending.reject(new Error("late decoder error"));
+      await settle();
+    } finally {
+      actor.stop();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("warms same-asset previews for image and video prefetch actors", async () => {

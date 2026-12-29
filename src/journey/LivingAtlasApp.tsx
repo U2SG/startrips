@@ -1394,13 +1394,22 @@ export function LivingAtlasApp({
     }
   }, []);
   const storyObservationRef = useRef<StoryLogicalObservation | null>(null);
+  // #19: cinematic journey playback. The globe stays mounted underneath; the
+  // director drives phases and the overlay translates them into focus calls.
+  const [playbackSession, setPlaybackSession] = useState<PlaybackSessionState>({
+    journeyId: null,
+    soundtrackRead: null,
+    cameraCommand: null,
+  });
   const mediaPresentation = useMediaPresentationStyle();
   // Leaving a presentation is navigation within this Story session, never a
   // replacement for the saved account/share presentation preference.
   const [storyEditor, setStoryEditor] = useState<{
     journeyId: string; preference: typeof mediaPresentation;
   } | null>(null);
-  const storyEditorOpen = Boolean(storyEditor && storyEditor.journeyId === storyJourneyId
+  // Playback temporarily unmounts the reader. Preserve the classic session
+  // that launched it so returning cannot start the preferred stream instead.
+  const storyEditorOpen = Boolean(storyEditor && storyEditor.journeyId === (storyJourneyId ?? playbackSession.journeyId)
     && storyEditor.preference === mediaPresentation);
   if (storyEditor && !storyEditorOpen) setStoryEditor(null);
   const storyPresentation = storyEditorOpen ? "classic" : mediaPresentation;
@@ -1440,13 +1449,6 @@ export function LivingAtlasApp({
     : null;
   const playbackReturnIntentRevisionRef = useRef(0);
   const playbackEntryRef = useRef<PlaybackEntry | null>(null);
-  // #19: cinematic journey playback. The globe stays mounted underneath; the
-  // director drives phases and the overlay translates them into focus calls.
-  const [playbackSession, setPlaybackSession] = useState<PlaybackSessionState>({
-    journeyId: null,
-    soundtrackRead: null,
-    cameraCommand: null,
-  });
   // Signed visual reads survive an overlay close, but their actors do not. A
   // reopened Playback can seed a new owner actor from a still-fresh read and
   // the actor's normal lifetime policy re-signs it once expired.
@@ -5278,7 +5280,7 @@ export function LivingAtlasApp({
         <JourneyPlaybackOverlay
           journey={playbackJourney}
           playbackRoute={playbackJourneyRoute}
-          fromMobileSheet={playbackEntryRef.current?.source === "mobile-sheet"}
+          entrySource={playbackEntryRef.current?.source}
           projectedMarker={draftPlaybackOwnsSession ? undefined : projectedRoutePointMarker}
           initialCover={playbackSession.cover}
           homeNarrativeContext={playbackHomeNarrativeContext}

@@ -187,11 +187,12 @@ export function playbackMediaByChapter(journey: PlaybackJourney): Map<string, Jo
  * explicit Route Point scope remains canonical and does not use this folding.
  */
 export function playbackMediaForPoint(
-  journey: Journey,
+  journey: PlaybackJourney,
   pointIndex: number,
 ): JourneyMediaAsset[] {
   const point = journey.routePoints[pointIndex];
   if (!point) return [];
+  if (journey.chapterMedia) return [...(journey.chapterMedia.get(point.id) ?? [])];
   return playbackMediaByChapter(journey).get(point.id) ?? [];
 }
 
