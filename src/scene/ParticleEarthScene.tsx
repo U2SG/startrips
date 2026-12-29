@@ -1927,6 +1927,7 @@ export function ParticleEarthScene({
     let lastTime = performance.now();
     let currentMode = latestMode.current;
     let currentQuality = latestQuality.current;
+    let requestedQuality = currentQuality;
     let currentCompactMobileLayout = latestCompactMobileLayout.current;
     let currentLabelLegibility: EarthLabelLegibility | undefined;
     let labelMeasure: CanvasRenderingContext2D | null = null;
@@ -5694,7 +5695,6 @@ export function ParticleEarthScene({
     };
 
     const applyQuality = (nextQuality: keyof typeof QUALITY_PROFILE) => {
-      if (currentQuality === nextQuality && landVisualReady) return;
       currentQuality = nextQuality;
       host.dataset.quality = nextQuality;
       refinementBuildGuard.invalidate();
@@ -5703,8 +5703,7 @@ export function ParticleEarthScene({
       coastlineRefinementBuildGuard.invalidate();
       requestedCoastlineCacheKey = null;
       coastlineRefinementState = document.hidden ? "paused" : activeCoastlineRegionKey ? "ready" : "idle";
-      // Quality and its drawing-buffer budget must be observable together.
-      applySceneSize();
+      sizePending = true;
       void rebuildLandVisualData(nextQuality);
     };
 
@@ -5800,6 +5799,9 @@ export function ParticleEarthScene({
     const render = (now: number) => {
       animationFrame = 0;
       if (disposed) return;
+      // Changing the drawing buffer clears it. Commit quality, DPR and the
+      // new frame together, including when a covered scene resumes.
+      if (currentQuality !== requestedQuality) applyQuality(requestedQuality);
       if (sizePending) applySceneSize();
       // Read the viewport before mutating route text and paths. Both Home
       // and the focus signal share this canvas origin for the entire frame.
@@ -6798,7 +6800,8 @@ export function ParticleEarthScene({
         wakeRenderLoop();
       },
       setQuality(nextQuality: keyof typeof QUALITY_PROFILE) {
-        applyQuality(nextQuality);
+        requestedQuality = nextQuality;
+        if (currentQuality !== requestedQuality) wakeRenderLoop();
       },
       setMode(nextMode: GlobeMode) {
         currentMode = nextMode;
