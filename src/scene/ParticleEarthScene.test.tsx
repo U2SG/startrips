@@ -1043,6 +1043,34 @@ describe("ParticleEarthScene contracts", () => {
     expect(path.end).toEqual({ x: 0, y: 0 });
   });
 
+  it("projects the continuous route and rewinding legs in one pass across the horizon", () => {
+    const points = [-90, -60, 5, 80, 50, -45, -130].map((lon, lat) => ({ lat, lon }));
+    const camera = new Vector3(0, 0, 5.4);
+    const world = { radius: ROUTE_ANCHOR_RADIUS, liftScale: 0 };
+    let projections = 0;
+    const project = (x: number, y: number, z: number, target: { x: number; y: number }) => {
+      projections += 1;
+      if (!isSphericalPointVisible(camera, new Vector3(x, y, z))) return false;
+      target.x = 400 + x * 100;
+      target.y = 400 - y * 100;
+      return true;
+    };
+    const angle = Math.PI / 96;
+    const whole = buildProjectedRoutePath(buildRouteArcSamples(points, angle), project, world);
+    expect(whole.d.match(/M/g)).toHaveLength(2);
+    const legs = buildRouteArcLegSamples(points, angle);
+    projections = 0;
+    const standalone = legs.map((leg) => buildProjectedRoutePath(leg, project, world));
+    const legProjections = projections;
+
+    projections = 0;
+    const stroke = { d: "", end: null };
+    const rewind = legs.map((leg) => buildProjectedRoutePath(leg, project, world, stroke));
+    expect(projections).toBe(legProjections);
+    expect(stroke.d).toBe(whole.d);
+    expect(rewind).toEqual(standalone);
+  });
+
   it("resolves stored lift with the frame's lift strength (#193)", () => {
     const samples = {
       directions: new Float32Array([0, 0, 1, 0, 0, 1]),

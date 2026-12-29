@@ -227,8 +227,18 @@
     z-index: -1;
     pointer-events: none;
     inset: -64px -5vw -84px -110px;
-    background: linear-gradient(90deg, transparent, #030d0eee 28%, #030d0e);
-    mask-image: linear-gradient(transparent, black 15% 86%, transparent);
+    background: linear-gradient(90deg, transparent, #030d0ed9 34%, #030d0ef5);
+    mask-image: linear-gradient(transparent 6%, #000a 38%, black 66% 86%, transparent);
+  }
+
+  .living-atlas .living-atlas__active:not(.has-media, .has-playback-menu)::before {
+    background: linear-gradient(90deg, transparent, #030d0ea6 32%, #030d0ef5);
+  }
+
+  .living-atlas__active .living-atlas__route-portrait [data-trace-tip] {
+    fill: #fff4dc;
+    stroke: currentColor;
+    stroke-width: 1.2;
   }
 
   .living-atlas__active:not(.has-playback-menu) .living-atlas__active-content {
@@ -250,7 +260,9 @@
     margin: 0 calc(-1 * var(--gutter)) -62px;
     border: 0;
     border-radius: 50% 50% 0 0 / min(46%, 210px) min(46%, 210px) 0 0;
-    mask-image: linear-gradient(black 38%, transparent 98%);
+    mask-image: radial-gradient(ellipse 59% 84% at 52% 36%, black 59%, transparent 96%),
+      linear-gradient(black 38%, transparent 96%);
+    mask-composite: intersect;
   }
 
   .living-atlas__active:not(.has-playback-menu) .living-atlas__route-portrait {
@@ -307,6 +319,13 @@
 /* The photograph opens in the direction of travel. Only the loaded pixels
    are clipped, never the measured cover rectangle or the Story hit area. */
 @media (prefers-reduced-motion: no-preference) {
+  .living-atlas[data-mobile-v2="off"] :is(.living-atlas__active, .living-atlas__journey-rail) {
+    transition: opacity var(--motion-ui) var(--motion-ease-out-soft),
+      translate var(--motion-content) var(--motion-ease-soft);
+  }
+  .living-atlas.is-globe-focus[data-mobile-v2="off"] .living-atlas__active { translate: 19% 0; }
+  .living-atlas.is-globe-focus[data-mobile-v2="off"] .living-atlas__journey-rail { translate: -19% 0; }
+
   .living-atlas__active[data-switch] .living-atlas__active-media > .is-loaded {
     animation: atlasExposure var(--motion-content) var(--motion-ease-out) both;
   }

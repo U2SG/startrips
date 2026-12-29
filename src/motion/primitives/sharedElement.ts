@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 import { onMotionPreferenceChange, prefersReducedMotion } from "../preferences";
+import { stepSpring, type SpringValue } from "../springElement";
 import { motionTokens } from "../tokens";
 
 type ViewTransitionHandle = {
@@ -69,6 +70,8 @@ export type SharedElementMorphOptions = {
   /** Called after the destination is committed, before it can paint. */
   afterUpdate?: () => void;
   name: string;
+  /** Desktop Atlas cover and its own Story page share one reversible path. */
+  coverFlight?: { assetId: string; direction: "open" | "return" };
   durationMs?: number;
   /** A signed video read/seek can take longer than the geometry animation. */
   readinessTimeoutMs?: number;
@@ -102,6 +105,7 @@ export type SharedElementMorphOptions = {
 };
 
 let cancelActiveMorph: (() => void) | null = null;
+let activeCover: { name: string; assetId: string; sample(): SpringValue } | null = null;
 
 export function cancelSharedElementMorph(): void {
   cancelActiveMorph?.();
@@ -112,7 +116,7 @@ export function cancelSharedElementMorph(): void {
  *
  * Owns one source clone and one destination, rather than a document snapshot.
  * The Atlas card has its own view-transition-name; a document transition here
- * would also lift that whole card above the Story's blurred backdrop. Keep
+ * would also lift that whole card above the Story's backdrop. Keep
  * View Transitions for morphJourneyCard, and use an element-only handoff here.
  */
 type MorphScrollContainer = { contains: (node: Node | null) => boolean };
@@ -144,7 +148,8 @@ export function runSharedElementMorph({
   update,
   afterUpdate,
   name,
-  durationMs = 560,
+  coverFlight,
+  durationMs = motionTokens.tiers.content,
   readinessTimeoutMs = durationMs,
   holdSnapshotForReducedMotion = false,
   resolvePendingTargetBounds,
@@ -158,6 +163,8 @@ export function runSharedElementMorph({
   skipActiveCardTransition();
   // A close or a newer selection always wins, including non-animated updates.
   // Never discard the user's state update because an older morph is active.
+  const handoff = coverFlight && activeCover?.name === name && activeCover.assetId === coverFlight.assetId
+    ? activeCover.sample() : undefined;
   cancelActiveMorph?.();
   let externalCleanupDone = false;
   const cleanupExternal = () => {
@@ -201,6 +208,8 @@ export function runSharedElementMorph({
   clone.setAttribute("aria-hidden", "true");
   clone.inert = true;
   const computed = getComputedStyle(source);
+  const openingFrame = coverFlight?.direction === "open" ? source.parentElement : null;
+  const aperture = openingFrame ? getComputedStyle(openingFrame) : null;
   Object.assign(clone.style, {
     position: "fixed",
     zIndex: "2147483000",
@@ -216,7 +225,9 @@ export function runSharedElementMorph({
     // aspect ratio and also recreates the crop when returning to a card.
     objectFit: computed.objectFit === "contain" || computed.objectFit === "scale-down" ? "cover" : computed.objectFit,
     objectPosition: computed.objectPosition,
-    borderRadius: computed.borderRadius,
+    // While the Story read settles, the still is exactly the clipped card.
+    borderRadius: aperture?.borderRadius ?? computed.borderRadius,
+    ...(aperture ? { maskImage: aperture.maskImage, maskComposite: aperture.maskComposite } : {}),
     transform: "none",
     transformOrigin: "top left",
     boxSizing: "border-box",
@@ -289,7 +300,10 @@ export function runSharedElementMorph({
     window.removeEventListener("blur", cleanup);
     document.removeEventListener("scroll", onScroll, true);
     document.removeEventListener("visibilitychange", onVisibilityChange);
-    if (cancelActiveMorph === cleanup) cancelActiveMorph = null;
+    if (cancelActiveMorph === cleanup) {
+      activeCover = null;
+      cancelActiveMorph = null;
+    }
     cleanupExternal();
   };
   const onVisibilityChange = () => { if (document.hidden) cleanup(); };
@@ -342,9 +356,19 @@ export function runSharedElementMorph({
           width: `${destination.width}px`, height: `${destination.height}px`, borderRadius: getComputedStyle(candidate).borderRadius },
       ];
     try {
-      animation = clone.animate(framesFor(targetRect), {
-        duration: durationMs, easing: motionTokens.easings.easeOut, fill: "forwards",
-      });
+      if (coverFlight) {
+        const opening = coverFlight.direction === "open";
+        const card = opening ? sourceRect : targetRect;
+        const picture = opening ? targetRect : sourceRect;
+        const frame = opening ? openingFrame : candidate.parentElement;
+        const flight = animateCover(clone, card, picture, frame, opening, handoff);
+        animation = flight.animation;
+        activeCover = { name, assetId: coverFlight.assetId, sample: flight.sample };
+      } else {
+        animation = clone.animate(framesFor(targetRect), {
+          duration: durationMs, easing: motionTokens.easings.easeOut, fill: "forwards",
+        });
+      }
       void animation.finished.then(cleanup, cleanup);
     } catch {
       cleanup();
@@ -376,6 +400,74 @@ export function runSharedElementMorph({
     throw error;
   }
   return cleanup;
+}
+
+type PictureBox = Pick<DOMRect, "left" | "top" | "width" | "height">;
+
+/** The full, contained picture is the plane. Recreate the centred object-fit:
+ * cover crop with insets, so even a portrait in a wide card never stretches.
+ * Both directions use the same curve, including the tangent at a reversal. */
+export function coverFlightGeometry(card: PictureBox, picture: PictureBox, position: number, arched: boolean) {
+  const fit = Math.max(card.width / picture.width, card.height / picture.height);
+  const scale = fit ** (1 - position);
+  const crop = Math.max(0, Math.min(1, 1 - position));
+  const dx = picture.left + picture.width / 2 - card.left - card.width / 2;
+  const dy = picture.top + picture.height / 2 - card.top - card.height / 2;
+  const lift = Math.min(Math.hypot(dx, dy) * .16, Math.max(0, card.top * .7));
+  const x = card.left + card.width / 2 + dx * position - picture.width * scale / 2;
+  const y = card.top + card.height / 2 + dy * position - picture.height * scale / 2
+    - lift * 4 * position * (1 - position);
+  const insetX = Math.max(0, picture.width - card.width / fit) * crop / 2;
+  const insetY = Math.max(0, picture.height - card.height / fit) * crop / 2;
+  // The arched figure in living-atlas-polish.css rounds only the top edge.
+  const rx = arched ? card.width / 2 * crop / fit : 0;
+  const ry = arched ? Math.min(card.height * .46, 210) * crop / fit : 0;
+  return { x, y, scale, insetX, insetY, rx, ry };
+}
+
+function animateCover(
+  clone: HTMLElement, card: DOMRect, picture: DOMRect, frame: HTMLElement | null,
+  opening: boolean, handoff?: SpringValue,
+) {
+  const aperture = frame ? getComputedStyle(frame) : null;
+  const arched = Boolean(aperture && aperture.borderTopLeftRadius !== "0px");
+  const mask = aperture && aperture.maskImage !== "none" ? aperture.maskImage : null;
+  const initial = handoff ?? { position: opening ? 0 : 1, velocity: 0 };
+  const destination = opening ? 1 : 0;
+  const rate = motionTokens.tiers.content / motionTokens.tiers.journey;
+  const sample = (seconds: number) => stepSpring(initial, destination, seconds * rate);
+  // Sample the shared spring once, to rest. WAAPI owns playback without a
+  // layout read or a per-frame JS observer update. Sample its live clock on
+  // reversal so closing mid-flight keeps the current position and momentum.
+  const frames: Keyframe[] = [];
+  const hz = 60;
+  for (let i = 0; i <= hz * 2; i++) {
+    const { position, velocity } = sample(i / hz);
+    const settled = Math.abs(position - destination) < .0001 && Math.abs(velocity) < .001;
+    const { x, y, scale, insetX, insetY, rx, ry } = coverFlightGeometry(
+      card, picture, settled ? destination : position, arched,
+    );
+    // In the card crop, use the figure's actual mask. Fill its soft edges
+    // with a uniform alpha layer, then drop the mask for the open picture.
+    const reveal = Math.max(0, Math.min(1, position * 3));
+    const ink = `rgb(0 0 0 / ${reveal})`;
+    frames.push({
+      transform: `translate3d(${x}px, ${y}px, 0) scale(${scale})`,
+      clipPath: `inset(${insetY}px ${insetX}px round ${rx}px ${rx}px 0 0 / ${ry}px ${ry}px 0 0)`,
+      ...(mask ? {
+        maskImage: reveal < 1 ? `linear-gradient(${ink}, ${ink}), ${mask}` : "none",
+        maskSize: reveal < 1 ? `${picture.width - 2 * insetX}px ${picture.height - 2 * insetY}px` : "100% 100%",
+      } : {}),
+    });
+    if (settled) break;
+  }
+  Object.assign(clone.style, {
+    left: "0", top: "0", width: `${picture.width}px`, height: `${picture.height}px`,
+    borderRadius: "0", maskImage: "none",
+    ...(mask ? { maskComposite: `add, ${aperture?.maskComposite}`, maskPosition: "center", maskRepeat: "no-repeat" } : {}),
+  });
+  const animation = clone.animate(frames, { duration: (frames.length - 1) * 1000 / hz, fill: "both" });
+  return { animation, sample: () => sample(Number(animation.currentTime) / 1000) };
 }
 
 function snapshotSource(source: HTMLElement): HTMLElement | null {

@@ -55,7 +55,34 @@ button {
   shape-rendering: geometricPrecision;
 }
 
-.particle-earth-route {
+@media (min-width: 981px) and (min-height: 701px) {
+  .particle-earth-exposure:not([hidden]) {
+    position: absolute;
+    pointer-events: none;
+    top: -512px;
+    left: 0;
+    width: 1024px;
+    height: 704px;
+    transform-origin: 0 512px;
+    mask-image: url("./scene/journey-exposure.webp");
+    will-change: transform;
+    background: linear-gradient(95deg, white 0%, currentColor 38%, currentColor 72%, transparent);
+    opacity: .92;
+  }
+  .particle-earth-exposure.to-trace:not([hidden]) {
+    background: linear-gradient(95deg, #fff8dc, currentColor 27% 82%, #fff8dc);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .particle-earth-exposure:not([hidden]) {
+    animation: exposure-arrive var(--motion-journey) var(--motion-ease-soft);
+  }
+}
+
+@keyframes exposure-arrive {
+  from { opacity: 0; }
+  to { opacity: .92; }
 }
 
 /* The active journey card is tied to its real projected location. The path is
@@ -336,6 +363,16 @@ button {
 .particle-earth-route.is-style-quiet-core[data-temporal-reveal="0.000"] .particle-earth-route__travel-leader,
 .particle-earth-route.is-style-quiet-core[data-temporal-reveal="1.000"] .particle-earth-route__travel-leader {
   opacity: 0;
+}
+
+/* Only the individual legs paint in these states. Keep the continuous
+   paths for the temporal leader and measurement, without laying out three
+   additional invisible strokes on each frame of a flight. */
+.particle-earth-route.has-provenance-legs:not([data-temporal-reveal])
+  :is(.particle-earth-route__glow, .particle-earth-route__core, .particle-earth-route__travel-leader),
+.particle-earth-route.is-style-quiet-core[data-temporal-reveal]
+  :is(.particle-earth-route__glow, .particle-earth-route__core) {
+  display: none;
 }
 
 /* Browse selection changes optical emphasis only. Directional route draw,

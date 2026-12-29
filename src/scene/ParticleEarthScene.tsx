@@ -26,8 +26,10 @@ import {
   TextureLoader,
   Vector2,
   Vector3,
+  Vector4,
   WebGLRenderer,
 } from "three";
+import { journeyExposureTransform } from "./journeyExposure";
 import { earthAssets, loadEarthAsset } from "./earthAssetLoader";
 import { isParticleLand } from "./earthLandData";
 import { GLOBE_MODE_CONFIG, type GlobeMode } from "./globeMode";
@@ -65,7 +67,6 @@ import {
   buildArtworkPointPositions,
   buildSeededSpherePoints,
   buildRouteArcLegSamples,
-  buildRouteArcSamples,
   getSphericalRouteFocus,
   latLonToVector3,
   GEOGRAPHIC_SURFACE_RADIUS,
@@ -779,7 +780,7 @@ export function stepPlaybackPointFlight(
   // Fit the outstanding arc using the same framing as the Journey, then
   // descend into the stop as its angular offset shrinks in the closer view.
   const turn = Math.hypot(pitch.position - target.rotationX, yaw.position - target.rotationY);
-  const wide = routeFocusZoomForAngularRadius(turn);
+  const wide = Math.min(target.zoom, routeFocusZoomForAngularRadius(turn));
   const approach = target.zoom + (wide - target.zoom) * Math.min(1, turn * target.zoom);
   const zoom = stepSpring(flight.zoom, approach, delta, stiffness, 2 * frequency);
   return { pitch, yaw, zoom };
@@ -1211,6 +1212,9 @@ export function buildProjectedRoutePath(
     target: ProjectedRoutePoint,
   ) => boolean,
   world: { radius: number; liftScale: number },
+  // When projecting consecutive legs, append the continuous stroke in the
+  // same pass. Recorded tracks omit this so independent gaps stay separate.
+  stroke?: { d: string; end: ProjectedRoutePoint | null },
 ): ProjectedRoutePath {
   const { directions, lifts } = samples;
   const start = { x: 0, y: 0 };
@@ -1218,8 +1222,9 @@ export function buildProjectedRoutePath(
   const probe = { x: 0, y: 0 };
   const crossing = { x: 0, y: 0 };
   const commands: string[] = [];
-  let previousEndX = Number.NaN;
-  let previousEndY = Number.NaN;
+  let previousEndX = stroke?.end?.x ?? Number.NaN;
+  let previousEndY = stroke?.end?.y ?? Number.NaN;
+  let legMove = "";
   let pathStart: ProjectedRoutePoint | null = null;
   let pathEnd: ProjectedRoutePoint | null = null;
 
@@ -1230,6 +1235,10 @@ export function buildProjectedRoutePath(
       || Math.abs(previousEndY - point.y) > 0.11
     ) {
       commands.push(`M${point.x.toFixed(1)} ${point.y.toFixed(1)}`);
+    } else if (commands.length === 0) {
+      // A shared corner needs a move only in the standalone rewind leg.
+      // The continuous stroke must keep its line join and dash phase.
+      legMove = `M${point.x.toFixed(1)} ${point.y.toFixed(1)}`;
     }
   };
   const lineTo = (point: ProjectedRoutePoint) => {
@@ -1344,7 +1353,14 @@ export function buildProjectedRoutePath(
     previousEndY = Number.NaN;
   }
 
-  return { d: commands.join(""), start: pathStart, end: pathEnd };
+  const d = commands.join("");
+  if (stroke) {
+    stroke.d += d;
+    // A visible endpoint alone does not imply a drawn segment. A grazing
+    // crossing can be smaller than the bisection's resolution.
+    stroke.end = Number.isFinite(previousEndX) ? pathEnd : null;
+  }
+  return { d: legMove + d, start: pathStart, end: pathEnd };
 }
 
 export type JourneyConnectorRect = {
@@ -1524,6 +1540,7 @@ interface ParticleEarthSceneProps {
   focusRevision?: number;
   /** Playback may retain the chapter while the viewer owns the camera. */
   focusEnabled?: boolean;
+  globeFocusMode?: boolean;
   focusFlightProfile?: PlaybackTravelChoreography | "overview";
   focusColor?: string;
   centerFocusPoint?: boolean;
@@ -1786,6 +1803,7 @@ export function ParticleEarthScene({
   initialCameraAnchor,
   focusRevision = 0,
   focusEnabled = true,
+  globeFocusMode = false,
   focusFlightProfile,
   focusColor,
   centerFocusPoint = false,
@@ -1829,6 +1847,7 @@ export function ParticleEarthScene({
   const latestFocusRoute = useRef(focusRoute);
   const latestInitialCameraAnchor = useRef(initialCameraAnchor);
   const latestFocusRevision = useRef(focusRevision);
+  const latestGlobeFocus = useRef(globeFocusMode);
   const latestFocusFlightProfile = useRef(focusFlightProfile);
   const latestFocusColor = useRef(focusColor);
   const latestCenterFocusPoint = useRef(centerFocusPoint);
@@ -1865,6 +1884,7 @@ export function ParticleEarthScene({
   latestFocusRoute.current = focusRoute;
   latestInitialCameraAnchor.current = initialCameraAnchor;
   latestFocusRevision.current = focusRevision;
+  latestGlobeFocus.current = globeFocusMode;
   latestFocusFlightProfile.current = focusFlightProfile;
   latestFocusColor.current = focusColor;
   latestCenterFocusPoint.current = centerFocusPoint;
@@ -1933,6 +1953,14 @@ export function ParticleEarthScene({
     const focusScaleProbePoint = { x: 0, y: 0 };
     const anchorFrameRect = new Vector2();
     let focusViewportSampledAt = 0;
+    const landLight = new Vector4(0, 0, 0, 2);
+    let lightStart: number | null = null;
+    let lightKey = "";
+    let lightSolo = false;
+    const releaseLight = () => {
+      lightStart = null;
+      landLight.w = 2;
+    };
 
     const visibleElementRect = (element: HTMLElement | null): JourneyConnectorRect | null => {
       if (!element?.isConnected) return null;
@@ -2008,6 +2036,13 @@ export function ParticleEarthScene({
     routeVectorLayer.setAttribute("aria-label", "Journey Route Points");
     routeVectorLayer.setAttribute("preserveAspectRatio", "none");
     routeVectorLayer.style.opacity = "0";
+    // A single non-interactive plane behind the labels. The CSS mask only
+    // loads for a desktop journey with a visible geographic anchor.
+    const exposure = document.createElement("div");
+    exposure.className = "particle-earth-exposure";
+    exposure.setAttribute("aria-hidden", "true");
+    exposure.hidden = true;
+    host.appendChild(exposure);
     host.appendChild(routeVectorLayer);
     const cityVectorLayer = document.createElementNS(
       "http://www.w3.org/2000/svg",
@@ -2698,7 +2733,6 @@ export function ParticleEarthScene({
       routeId: string;
       color: string;
       group: SVGGElement;
-      samples: RouteArcSamples;
       // #21 review: one SVG path per leg (point i -> i+1), so a rewind can
       // reveal the trail leg by leg; `toPointIndex` is the leg's destination
       // route-point index used to drive its temporal reveal.
@@ -2841,11 +2875,16 @@ export function ParticleEarthScene({
             narrativeSelection: latestNarrativeJourneyRoutePoint.current,
             temporalReveal: latestTemporalReveal.current,
           });
+          // isStop (and hence semanticRole) is immutable for this vector entry.
+          // Selection/temporal changes normally touch only one or two points.
+          if (point.presentation.attentionRole !== presentation.attentionRole) {
+            point.element.dataset.attentionRole = presentation.attentionRole;
+            point.element.setAttribute("r", String(routePointMarkerRadiusPx(presentation)));
+          }
+          if (point.presentation.temporalVisible !== presentation.temporalVisible) {
+            point.element.dataset.temporalVisible = String(presentation.temporalVisible);
+          }
           point.presentation = presentation;
-          point.element.dataset.semanticRole = presentation.semanticRole;
-          point.element.dataset.attentionRole = presentation.attentionRole;
-          point.element.dataset.temporalVisible = presentation.temporalVisible ? "true" : "false";
-          point.element.setAttribute("r", String(routePointMarkerRadiusPx(presentation)));
           // Only real, disclosed endpoints qualify. A filtered overview or a
           // partly revealed route must not turn a middle stop into its end.
           if (entry.routeId === waypointRouteId && presentation.temporalVisible) {
@@ -2945,6 +2984,8 @@ export function ParticleEarthScene({
     let journeyConnectorCard: HTMLElement | null = null;
     let journeyConnectorCardRect: JourneyConnectorRect | null = null;
     let journeyConnectorSampledAt = 0;
+    let portraitTip: ProjectedRoutePoint | undefined;
+    let coverStop: string | undefined;
     let journeyPointTargets: JourneyPointPointerTarget[] = [];
     const routeLabelSafeArea = {
       left: 16,
@@ -3231,29 +3272,15 @@ export function ParticleEarthScene({
           routeTopologyFloors[routeIndex],
           routeTopologyFloorsAfter[routeIndex],
         );
-        // Owner decision 2026-10-21: each leg is the plain great circle
-        // between its Route Points, on the surface; no spline, no hump.
-        const routeSamples = buildRouteArcSamples(
-          route.points,
-          Math.PI / 96,
-          remainingVertices,
-        );
-        routeVertexCount += routeArcVertexCount(routeSamples);
-        // #21 review: build one path per leg so the rewind reveals the trail
-        // stop by stop. Each leg path reuses the core gradient stroke and is
-        // faded by its destination point's temporal progress.
-        //
-        // #242: the same points, segment angle, budget and arc options as the
-        // whole-route build above, so the leg a rewind draws is the very span
-        // the static stroke draws. The old build handed the legs a separate
-        // 2048-vertex budget, which let the two disagree geometrically and
-        // doubled a bright peak wherever they did.
+        // #242: budget the great-circle legs together. These same samples
+        // drive both the continuous stroke and the per-leg rewind paths.
         const legSamples = buildRouteArcLegSamples(
           route.points,
           Math.PI / 96,
           remainingVertices,
         );
         const legs = legSamples.map((leg, legIndex) => {
+          routeVertexCount += routeArcVertexCount(leg);
           const path = document.createElementNS(
             "http://www.w3.org/2000/svg",
             "path",
@@ -3325,7 +3352,6 @@ export function ParticleEarthScene({
           routeId: route.id,
           color: route.color,
           group,
-          samples: routeSamples,
           legs,
           recordedTracks,
           glowPath,
@@ -3357,7 +3383,6 @@ export function ParticleEarthScene({
       // last and therefore stays above the route presentation.
       routeVectorLayer.appendChild(journeyConnectorPath);
       syncActiveJourneyRoute();
-      updateRouteLabelSafeArea();
       // Data can change while the time cursor stays fixed. New point/leg DOM
       // must receive the current reveal even when its React effect will not run.
       syncRouteTemporalReveal();
@@ -3550,11 +3575,30 @@ export function ParticleEarthScene({
           ".living-atlas__active",
         );
       }
-      if (!journeyConnectorCard) {
+      if (!journeyConnectorCard || journeyConnectorCard.inert) {
         journeyConnectorCardRect = null;
         return;
       }
       journeyConnectorCardRect = visibleElementRect(journeyConnectorCard);
+      // Without a cover, the matching stop in the route portrait owns the
+      // other end. Sample it with the card, never between SVG writes.
+      const nextCover = journeyConnectorCard.querySelector<HTMLElement>("[data-cover-stop]")?.dataset.coverStop;
+      const tip = nextCover === undefined && journeyConnectorCardRect
+        ? journeyConnectorCard.querySelector(".living-atlas__route-portrait [data-trace-tip]")?.getBoundingClientRect()
+        : null;
+      let nextTip: ProjectedRoutePoint | undefined;
+      if (tip?.width && journeyConnectorCardRect) {
+        const bounds = journeyConnectorCard.getBoundingClientRect();
+        nextTip = {
+          x: journeyConnectorCardRect.left + tip.left - bounds.left + tip.width / 2,
+          y: journeyConnectorCardRect.top + tip.top - bounds.top + tip.height / 2,
+        };
+      }
+      if (coverStop !== nextCover || portraitTip?.x !== nextTip?.x || portraitTip?.y !== nextTip?.y) {
+        coverStop = nextCover;
+        portraitTip = nextTip;
+        routeProjectionRevision += 1;
+      }
     };
 
     const updateJourneyConnector = () => {
@@ -3628,6 +3672,7 @@ export function ParticleEarthScene({
     const strokeWidths = new Map<string, { marker: number; leader: number }>();
     const updateRouteVectorLayer = () => {
       if (routeVectorOpacity <= 0.01) {
+        if (!exposure.hidden) exposure.hidden = true;
         // The layer is not drawn, so no Place Label layout runs this frame and
         // a reader waiting for one would wait forever. Say so instead.
         publishPlaceLabelLayout("inactive");
@@ -3694,20 +3739,10 @@ export function ParticleEarthScene({
       };
       let routeEndpointMaxErrorPx = 0;
 
+      let exposurePoint: ProjectedRoutePoint | undefined;
       let recordedTrackPixelsPerRadian: number | undefined;
       routeVectorEntries.forEach((entry) => {
-        const path = buildProjectedRoutePath(
-          entry.samples,
-          projectRoutePoint,
-          arcWorld,
-        );
-        if (entry.corePath.getAttribute("d") !== path.d) {
-          entry.glowPath.setAttribute("d", path.d);
-          entry.corePath.setAttribute("d", path.d);
-          entry.leaderPath.setAttribute("d", path.d);
-        }
-        // #21 review: each leg projects independently so rewind reveal works
-        // per leg (the whole-route paths above stay for the static look).
+        const stroke = { d: "", end: null };
         // #193: a leg's projected ends are kept so the rendered line can be
         // measured against the rendered marker below.
         const projectedLegEnds: Array<
@@ -3718,6 +3753,7 @@ export function ParticleEarthScene({
             leg.samples,
             projectRoutePoint,
             arcWorld,
+            stroke,
           );
           if (leg.path.getAttribute("d") !== legPath.d) {
             leg.path.setAttribute("d", legPath.d);
@@ -3727,6 +3763,11 @@ export function ParticleEarthScene({
             projectedLegEnds.push([leg.toPointIndex - 1, legPath.start]);
           }
           if (legPath.end) projectedLegEnds.push([leg.toPointIndex, legPath.end]);
+        }
+        if (entry.corePath.getAttribute("d") !== stroke.d) {
+          entry.glowPath.setAttribute("d", stroke.d);
+          entry.corePath.setAttribute("d", stroke.d);
+          entry.leaderPath.setAttribute("d", stroke.d);
         }
         for (const track of entry.recordedTracks) {
           recordedTrackPixelsPerRadian ??= Math.max(1, readInteractionGeometry().projectedRadiusPx);
@@ -3967,6 +4008,21 @@ export function ParticleEarthScene({
         const destination = entry.points.at(-1);
         const start = origin && projectedMarkers.get(origin.routePointIndex);
         const end = destination && projectedMarkers.get(destination.routePointIndex);
+        if (cardRect && !currentCompactMobileLayout && entry.routeId === latestActiveJourneyRouteId.current
+          && !latestFocusFlightProfile.current && !latestGlobeFocus.current) {
+          // A linked cover only belongs to its own stop. Missing, occluded
+          // and undisclosed stops cannot borrow another point's projection.
+          const owner = coverStop
+            ? entry.points.find(point => point.routePointId === coverStop)
+            : (portraitTip || coverStop === "") && destination?.routePointIndex === entry.routePointCount - 1
+              ? destination : undefined;
+          if (owner?.presentation.temporalVisible) {
+            const anchor = projectedMarkers.get(owner.routePointIndex);
+            if (anchor && isProjectedPointInsideViewport(anchor.x, anchor.y, targetSize.x, targetSize.y)) {
+              exposurePoint = anchor;
+            }
+          }
+        }
         if (start && end) {
           entry.fadeGradient.setAttribute("x1", start.x.toFixed(1));
           entry.fadeGradient.setAttribute("y1", start.y.toFixed(1));
@@ -4137,6 +4193,14 @@ export function ParticleEarthScene({
       publishPlaceLabelLayout("laid-out");
 
       updateJourneyConnector();
+      const pose = exposurePoint && cardRect && journeyExposureTransform(exposurePoint, cardRect, portraitTip);
+      if (pose) {
+        exposure.style.transform = pose;
+        exposure.classList.toggle("to-trace", Boolean(portraitTip));
+        if (exposure.hidden) exposure.hidden = false;
+      } else if (!exposure.hidden) {
+        exposure.hidden = true;
+      }
     };
 
     const personalRaycaster = new Raycaster();
@@ -4381,6 +4445,7 @@ export function ParticleEarthScene({
       return vector3ToLatLon(globe.worldToLocal(intersection.point.clone()));
     };
     const claimManualInteraction = (publishExternalOwnership = true) => {
+      releaseLight();
       if (publishExternalOwnership) latestOnManualCameraInteraction.current?.();
       manualFocusRevision = latestFocusRevision.current;
       armedArrivalBloom = null;
@@ -4585,6 +4650,7 @@ export function ParticleEarthScene({
     };
 
     const onPointerDown = (event: PointerEvent) => {
+      releaseLight();
       if (event.currentTarget === renderer.domElement) {
         const routePointTarget = journeyScreenTargetFromPointer(event.clientX, event.clientY);
         host.dataset.routePointPointerDownId = routePointTarget?.routePointId ?? "";
@@ -4763,7 +4829,7 @@ export function ParticleEarthScene({
 
       if (
         !wasGesture
-        || reduceMotion
+        || latestReduceMotion.current
         || !shouldRetainGlobeInertia(
           dragLastTime,
           event.timeStamp,
@@ -5467,6 +5533,7 @@ export function ParticleEarthScene({
       // Time belongs to the existing point shimmer, never terrain displacement.
       material.uniforms.uTime.value = time;
       material.uniforms.uTerrainReliefMap.value = reliefTexture;
+      material.uniforms.uLandLight.value = landLight;
       material.uniforms.uTerrainReliefEmphasis.value = particleTerrainRelief;
       if (dayNightEnabled) {
         material.uniforms.uSunDirection.value.copy(sunDirection);
@@ -5732,7 +5799,7 @@ export function ParticleEarthScene({
       lastFrameDeltaMs = delta * 1_000;
       lastTime = now;
       const target = GLOBE_MODE_CONFIG[currentMode];
-      const audioEnergy = reduceMotion
+      const audioEnergy = latestReduceMotion.current
         ? { low: 0, mid: 0, high: 0, overall: 0 }
         : readAudioAtmosphereEnergy();
       // #20: restrained energy mapping. Even at full energy the environment
@@ -5811,8 +5878,10 @@ export function ParticleEarthScene({
           focusTarget.rotationY,
         ).toFixed(6);
       }
-      const snap = reduceMotion ? 1 : 0;
+      const snap = latestReduceMotion.current ? 1 : 0;
+      if (snap) rotationVelocityX = rotationVelocityY = 0;
       const flightSpeed = latestFocusFlightProfile.current === "nearby"
+        || (routeFocusSettling && !latestFocusFlightProfile.current)
         ? NEARBY_FLIGHT_SPEED
         : latestFocusFlightProfile.current === "long-haul"
           ? 4.4
@@ -5833,6 +5902,19 @@ export function ParticleEarthScene({
         interactiveRotationY = interpolate(interactiveRotationY, 0);
       }
 
+      // Atlas and Playback share the same velocity-carrying orbit. Keep
+      // Playback overview and ordinary, non-zooming point selection unchanged.
+      const springFlying = focusSolverOwnsState && !snap && activePointers.size === 0
+        && (pointFocusSettling || routeFocusSettling) && focusTarget?.flight;
+      if (springFlying && focusTarget) {
+        const flight = stepPlaybackPointFlight(springFlying, focusTarget, delta, flightSpeed);
+        focusTarget.flight = flight;
+        interactiveRotationX = flight.pitch.position;
+        baseRotationY = flight.yaw.position;
+        interactiveZoom = flight.zoom.position;
+        globe.scale.setScalar(target.scale * interactiveZoom);
+      }
+
       if (
         focusSolverOwnsState
         && pointFocusSettling
@@ -5841,14 +5923,7 @@ export function ParticleEarthScene({
         && activePointers.size === 0
       ) {
         const pointZoom = focusTarget?.zoom ?? 1;
-        if (focusTarget?.flight && !snap) {
-          const flight = stepPlaybackPointFlight(focusTarget.flight, focusTarget, delta, flightSpeed);
-          focusTarget.flight = flight;
-          interactiveRotationX = flight.pitch.position;
-          baseRotationY = flight.yaw.position;
-          interactiveZoom = flight.zoom.position;
-          globe.scale.setScalar(target.scale * interactiveZoom);
-        } else {
+        if (!springFlying) {
           interactiveRotationX = interpolate(interactiveRotationX, targetRotationX);
           interactiveRotationY = interpolate(interactiveRotationY, 0);
           if (latestFocusFlightProfile.current) interactiveZoom = interpolate(interactiveZoom, pointZoom);
@@ -5891,9 +5966,11 @@ export function ParticleEarthScene({
       }
 
       if (focusSolverOwnsState && routeFocusSettling && routeFocusFrame && activePointers.size === 0) {
-        interactiveRotationX = interpolate(interactiveRotationX, targetRotationX);
-        interactiveRotationY = interpolate(interactiveRotationY, 0);
-        interactiveZoom = interpolate(interactiveZoom, routeFocusFrame.zoom);
+        if (!springFlying) {
+          interactiveRotationX = interpolate(interactiveRotationX, targetRotationX);
+          interactiveRotationY = interpolate(interactiveRotationY, 0);
+          interactiveZoom = interpolate(interactiveZoom, routeFocusFrame.zoom);
+        }
         if (
           Math.abs(getShortestRotationDelta(interactiveRotationX, targetRotationX)) < 0.002
           && Math.abs(interactiveRotationY) < 0.002
@@ -5904,6 +5981,11 @@ export function ParticleEarthScene({
           interactiveRotationX = targetRotationX;
           interactiveRotationY = 0;
           interactiveZoom = routeFocusFrame.zoom;
+          if (focusTarget?.flight) {
+            baseRotationY = targetBaseRotationY;
+            globe.scale.setScalar(target.scale * interactiveZoom);
+            focusTarget.flight = null;
+          }
           recordFocusArrival(
             routeFocusFrame.center,
             targetRotationX,
@@ -5962,7 +6044,7 @@ export function ParticleEarthScene({
       if (
         !cameraHeldByDetail
         && activePointers.size === 0
-        && !reduceMotion
+        && !latestReduceMotion.current
         && !focusSettledThisFrame
         && !initialCameraAnchorNow
       ) {
@@ -6198,7 +6280,7 @@ export function ParticleEarthScene({
         // Reduced motion and a pinned `sunTime` keep the first direction.
         if (
           !sunTimeOverride
-          && !reduceMotion
+          && !latestReduceMotion.current
           && now - sunDirectionUpdatedAt >= DAY_NIGHT_REFRESH_MS
         ) {
           refreshSunDirection(now);
@@ -6295,13 +6377,40 @@ export function ParticleEarthScene({
       }
       // Keep the particle world alive while idle without involving React's
       // render cycle. Reduced-motion resolves to a stable final frame.
-      const motionTime = reduceMotion ? 0 : now / 1000;
+      const motionTime = latestReduceMotion.current ? 0 : now / 1000;
       const terrainAvailable = reliefTextureReady && baseCoastlineSourceAvailable
         && currentMode !== "surfaceEarth";
       // Landforms stay geographically fixed. Existing zoom/focus interpolation
       // changes their emphasis as the viewer approaches a different place.
       particleTerrainRelief = interpolate(particleTerrainRelief,
         terrainAvailable ? terrainParticleReliefEmphasis(interactiveZoom, currentQuality) : 0);
+      // First exposure follows the visible hemisphere, then the journey's
+      // own geography. Never couple it to the timeline revision or playback.
+      if (landVisualReady && currentMode !== "surfaceEarth" && currentMode !== "archiveBurst") {
+        const key = latestActiveJourneyRouteId.current ?? currentMode;
+        if (key !== lightKey || lightSolo !== latestGlobeFocus.current) {
+          lightSolo = latestGlobeFocus.current;
+          lightKey = key;
+          const axis = spatialFocusPoint
+            ? latLonToVector3(spatialFocusPoint.lat, spatialFocusPoint.lon, 1)
+            : new Vector3(0, 0, 1).applyQuaternion(globe.quaternion.clone().invert());
+          landLight.set(axis.x, axis.y, axis.z, 2);
+          lightStart = now;
+        }
+        if (lightStart !== null) {
+          const t = (now - lightStart) / motionTokens.tiers.journey;
+          if (t >= 1 || latestReduceMotion.current || latestFocusFlightProfile.current
+            || cameraHeldByDetail || activePointers.size || !focusSolverOwnsState
+            || currentVisibilityHint.opaqueMediaCover || currentVisibilityHint.coverTransitionActive
+            || currentVisibilityHint.earthDiveOverlapActive) {
+            releaseLight();
+          } else {
+            landLight.w = lightSolo ? 1.18 - 1.48 * t * t : 1.24 - 1.48 * (1 - t) ** 2;
+          }
+        }
+      } else {
+        releaseLight();
+      }
       updateTerrainParticles(particleMaterial, motionTime);
       if (activeRefinementLayer) {
         updateTerrainParticles(activeRefinementLayer.material, motionTime);
@@ -6577,6 +6686,7 @@ export function ParticleEarthScene({
     void rebuildLandVisualData(currentQuality);
 
     applyFocusPoint(latestFocusPoint.current);
+    updateRouteLabelSafeArea();
     applyJourneyRoutes(latestJourneyRoutes.current);
     updateRenderLoopVisibility();
 
@@ -6637,6 +6747,7 @@ export function ParticleEarthScene({
       disposeSceneGraph(scene);
       renderer.dispose();
       renderer.forceContextLoss();
+      exposure.remove();
       routeVectorLayer.remove();
       cityVectorLayer.remove();
       renderer.domElement.remove();
@@ -6696,7 +6807,7 @@ export function ParticleEarthScene({
         routeFocusFrame = getSphericalRouteFocus(intent?.route?.points ?? []);
         // A country-sized itinerary otherwise starts already filling the
         // viewport. Establish the limb of the planet before following the leg.
-        const overview = !reduceMotion && routeFocusFrame
+        const overview = !latestReduceMotion.current && routeFocusFrame
           && latestFocusFlightProfile.current === "overview";
         if (overview && routeFocusFrame) {
           routeFocusFrame = { ...routeFocusFrame, zoom: Math.min(routeFocusFrame.zoom, 0.84) };
@@ -6712,11 +6823,6 @@ export function ParticleEarthScene({
           && latestCenterFocusPoint.current
           && intent
         ) {
-          if (playbackStop) {
-            // A user may have panned before resuming follow. Rebase onto the
-            // painted longitude before clearing the manual offset.
-            baseRotationY += interactiveRotationY;
-          }
           rotationVelocityX = 0;
           rotationVelocityY = 0;
           lastGlobeInteractionAt = performance.now();
@@ -6726,6 +6832,9 @@ export function ParticleEarthScene({
         routeFocusZoomResetting = hadFittedZoom && !routeFocusFrame && !playbackStop;
         applyFocusPoint(point);
         if (intent) {
+          // The painted longitude includes manual drag and idle spin. Fold it
+          // into the new origin before computing the shortest arc for any flight.
+          baseRotationY += interactiveRotationY;
           sampleFocusViewport(true);
           const target = GLOBE_MODE_CONFIG[currentMode];
           const zoom = playbackStop ? PLAYBACK_STOP_ZOOM : routeFocusFrame?.zoom ?? intent.zoom;
@@ -6743,7 +6852,7 @@ export function ParticleEarthScene({
             rotationX: nearestEquivalentRotation(interactiveRotationX, solved.x),
             rotationY: nearestEquivalentRotation(baseRotationY, solved.y),
             zoom,
-            flight: playbackStop ? {
+            flight: playbackStop || (routeFocusFrame && !latestFocusFlightProfile.current) ? {
               pitch: { position: interactiveRotationX, velocity: focusTarget?.flight?.pitch.velocity ?? 0 },
               yaw: { position: baseRotationY, velocity: focusTarget?.flight?.yaw.velocity ?? 0 },
               zoom: { position: globe.scale.x / target.scale, velocity: focusTarget?.flight?.zoom.velocity ?? 0 },
@@ -6826,6 +6935,7 @@ export function ParticleEarthScene({
       },
       setFocusColor(color: string | undefined) {
         personalMaterial.uniforms.uColor.value.set(color ?? 0xffdc72);
+        exposure.style.color = color ?? "#ffdc72";
         host.dataset.focusColor = `#${personalMaterial.uniforms.uColor.value.getHexString()}`;
         routeProjectionRevision += 1;
       },
@@ -6838,6 +6948,12 @@ export function ParticleEarthScene({
         const visibilityChanged = appliedVisibleRoutePointIds !== visiblePointIds;
         const activeRouteChanged = appliedActiveJourneyRouteId !== activeRouteId;
         if (!routesChanged && !visibilityChanged && !activeRouteChanged) return;
+        if (activeRouteChanged) {
+          journeyConnectorSampledAt = Number.NEGATIVE_INFINITY;
+          exposure.hidden = true;
+        }
+        // Batch the layout reads before rebuilding routes or changing labels.
+        updateRouteLabelSafeArea();
         latestVisibleRoutePointIds.current = visiblePointIds;
         latestActiveJourneyRouteId.current = activeRouteId;
         syncParticleDimming(routes, activeRouteId);
@@ -6846,7 +6962,6 @@ export function ParticleEarthScene({
           applyJourneyRoutes(routes);
         } else {
           syncActiveJourneyRoute();
-          updateRouteLabelSafeArea();
           syncRoutePresentations();
           appliedActiveJourneyRouteId = activeRouteId;
           // Active-route presentation can create a new label set without moving

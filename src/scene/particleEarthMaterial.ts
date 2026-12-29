@@ -4,6 +4,7 @@ import {
   Color,
   ShaderMaterial,
   Vector3,
+  Vector4,
   type WebGLRenderer,
 } from "three";
 import {
@@ -100,7 +101,10 @@ export function createParticleEarthMaterial({
   visitedImprint = false,
   dayNight = false,
 }: ParticleMaterialOptions) {
-  return new ParticleEarthMaterial({
+  // Share the land program with the first regional refinement. Compiling
+  // a second vertex shader at the end of a flight can stall the handoff.
+  const lodAttribute = spatialLod || terrainRelief;
+  const material = new ParticleEarthMaterial({
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
@@ -127,6 +131,7 @@ export function createParticleEarthMaterial({
       ...(clipDepthBias !== 0 ? { uClipDepthBias: { value: clipDepthBias } } : {}),
       ...(terrainRelief ? {
         uTerrainReliefMap: { value: null },
+        uLandLight: { value: new Vector4(0, 0, 0, 2) },
         uTerrainReliefEmphasis: { value: 0 },
       } : {}),
       ...(visitedImprint ? {
@@ -145,7 +150,7 @@ export function createParticleEarthMaterial({
     },
     vertexShader: `
       attribute vec3 targetPosition;
-      ${spatialLod ? "attribute float lodThreshold;" : ""}
+      ${lodAttribute ? "attribute float lodThreshold;" : ""}
       uniform float uMorph;
       uniform float uPointSize;
       uniform float uTime;
@@ -163,6 +168,7 @@ export function createParticleEarthMaterial({
       ${clipDepthBias !== 0 ? "uniform float uClipDepthBias;" : ""}
       ${terrainRelief ? `
       uniform sampler2D uTerrainReliefMap;
+      uniform vec4 uLandLight;
       uniform float uTerrainReliefEmphasis;
       ` : ""}
       ${visitedImprint ? `
@@ -295,8 +301,22 @@ export function createParticleEarthMaterial({
         vDimBrightness = mix(1.0, 0.46, dimAmount)
           * terrainBrightness
           * (1.0 + visitedImprintGain);
+        ${terrainRelief ? `
+        // The stationary key glances off the upper limb. The moving light is
+        // a small circle on the real sphere, shared by both land LODs.
+        vec3 viewNormal = normalMatrix * surfaceDirection;
+        float key = smoothstep(0.28, 1.0, dot(viewNormal, vec3(-0.58, 0.65, 0.49)));
+        float light = 0.18 + 1.62 * key * key;
+        if (uLandLight.w < 1.2) {
+          float phase = dot(surfaceDirection, uLandLight.xyz) - uLandLight.w;
+          float soft = 1.0 - smoothstep(0.0, 0.24, abs(phase));
+          float edge = 1.0 - smoothstep(0.0, 0.045, abs(phase));
+          light += soft * 1.2 + edge * (1.5 + seed * 2.0);
+        }
+        vDimBrightness *= 1.0 + light * (1.0 - dimAmount) * (1.0 - uMorph);
+        ` : ""}
         ${dayNight ? PARTICLE_DAY_NIGHT_CHUNK : ""}
-        ${spatialLod
+        ${lodAttribute
           ? "vLodAlpha = smoothstep(lodThreshold - 0.035, lodThreshold + 0.015, uLodProgress);"
           : "vLodAlpha = 1.0;"}
         gl_PointSize = max(
@@ -331,6 +351,12 @@ export function createParticleEarthMaterial({
       }
     `,
   });
+  // A constant zero threshold with progress=1 gives exactly unit alpha.
+  // Three supplies this scalar only for geometries without a threshold buffer.
+  if (terrainRelief && !spatialLod) {
+    Object.assign(material.defaultAttributeValues, { lodThreshold: [0] });
+  }
+  return material;
 }
 
 export function createAtmosphereMaterial({ dayNight = false }: { dayNight?: boolean } = {}) {
@@ -371,7 +397,10 @@ export function createAtmosphereMaterial({ dayNight = false }: { dayNight?: bool
       void main() {
         float rim = pow(1.0 - abs(dot(vNormal, vViewPosition)), 2.3);
         ${dayNight ? ATMOSPHERE_DAY_NIGHT_CHUNK : ""}
-        gl_FragColor = vec4(uColor, rim * uOpacity);
+        // Keep the silhouette soft at the outside of the atmospheric shell.
+        float arc = smoothstep(0.25, 0.94, dot(vNormal.xy, vec2(-0.66, 0.75)));
+        float edge = 1.0 - smoothstep(0.0, 0.16, abs(dot(vNormal, vViewPosition) + 0.32));
+        gl_FragColor = vec4(uColor, rim * uOpacity * (0.72 + arc * (0.7 + 3.6 * edge)));
       }
     `,
   });

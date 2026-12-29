@@ -186,7 +186,9 @@ function prepareVideoFrame(url: string, done: (frame: HTMLCanvasElement | null) 
   return () => { if (!closed) { closed = true; release(); } };
 }
 
-function FrameCanvas({ frame, sharedId }: { frame: HTMLCanvasElement | undefined; sharedId?: string }) {
+function FrameCanvas({ frame, sharedId, coverId }: {
+  frame: HTMLCanvasElement | undefined; sharedId?: string; coverId?: string | null;
+}) {
   const paint = useCallback((canvas: HTMLCanvasElement | null) => {
     if (!canvas || !frame) return;
     canvas.width = frame.width;
@@ -194,7 +196,8 @@ function FrameCanvas({ frame, sharedId }: { frame: HTMLCanvasElement | undefined
     canvas.getContext("2d")?.drawImage(frame, 0, 0);
   }, [frame]);
   return <canvas ref={paint} hidden={!frame} aria-hidden="true"
-    data-shared-media-id={frame ? sharedId : undefined} />;
+    data-shared-media-id={frame ? sharedId : undefined}
+    data-shared-journey-cover={frame && sharedId && sharedId === coverId ? "true" : undefined} />;
 }
 
 /** Three fixed pages and one persistent, gesture-authorized video transport. */
@@ -1340,7 +1343,7 @@ export const StoryMediaPages = forwardRef<StoryMediaPagesHandle, Props>(function
             <p className="story-media-pages__note-text">{note.text}</p>
           </div>
         ) : null}
-        <FrameCanvas frame={isVideo && id ? frames.current.get(id)?.canvas : undefined}
+        <FrameCanvas coverId={current ? props.coverId : undefined} frame={isVideo && id ? frames.current.get(id)?.canvas : undefined}
           sharedId={isVideo && id !== null && id === foregroundId && pageReady
             && (!videoVisible || id !== props.currentId) ? assetIdOf(id) : undefined} />
         {id !== null && id === props.pageOverlay?.pageId ? (

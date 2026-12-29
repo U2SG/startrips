@@ -15,6 +15,40 @@
 .auth-starlight-intro > .startrips-wordmark {
   height: clamp(52px, 7.2vw, var(--startrips-wordmark-size));
 }
+/* The v12 star centre is (417.408, -105.264) on a 780 × 176 artboard
+   starting at y=-125. Let the same strip lead from the i into the Earth. */
+@media (min-width: 981px) and (min-height: 620px) {
+  .auth-starlight-intro > .startrips-wordmark::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    left: 53.514%;
+    top: 11.214%;
+    width: min(53vw, 75vh);
+    aspect-ratio: 1024 / 704;
+    transform-origin: 0 72.727%;
+    transform: translateY(-72.727%) rotate(-26deg);
+    background: linear-gradient(90deg, #fff4c1, #efbd75 24%, #a2e6d6 67%, transparent);
+    mask: url("../scene/journey-exposure.webp") center / contain no-repeat;
+  }
+  .auth-gate .auth-card--login-v3 {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .auth-gate .auth-card--login-v3::before { content: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .auth-starlight-intro:not(.is-ready) > .startrips-wordmark::before {
+    animation: starlight-arrival var(--motion-journey) var(--motion-ease-soft) both;
+  }
+}
+@keyframes starlight-arrival {
+  from { opacity: 0; clip-path: inset(0 100% 0 0); }
+  to { opacity: 1; clip-path: inset(0); }
+}
 .auth-starlight-intro > p {
   margin: 28px 0 12px;
   font: 400 clamp(18px, 2vw, 26px)/1.6 var(--archive-serif);

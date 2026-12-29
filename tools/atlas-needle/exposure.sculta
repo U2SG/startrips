@@ -1,0 +1,7 @@
+# Sunlit edge of a turning strip. Z runs along the screen-space chord
+# between a projected stop and its portrait. X is rise and Y is depth.
+def turn(t) = 4.2*t-0.74
+def rise(t) = 16*sin(6.283185*t)-24*sin(3.141593*t)
+def width(t) = 0.25+14*sin(3.141593*t)*sin(3.141593*t)
+def station(t) = [(rise(t)+a*width(t)*cos(turn(t))-b*sin(turn(t)),a*width(t)*sin(turn(t))+b*cos(turn(t))) for (a,b) in [(-1,-0.1),(1,-0.1),(1,0.1),(-1,0.1)]]
+strip = loft([(100*i/64,station(i/64)) for i in range(65)])
