@@ -3815,8 +3815,8 @@ export function LivingAtlasApp({
               }
             }}
             focusFlightProfile={playbackCameraTarget?.kind === "point"
-              ? playbackCameraTarget.choreography ?? (isMobileV2 ? "nearby" : undefined)
-              : isMobileV2 && playbackCameraTarget?.kind === "route" ? "overview" : undefined}
+              ? playbackCameraTarget.choreography ?? "nearby"
+              : playbackCameraTarget?.kind === "route" ? "overview" : undefined}
             focusColor={draftPlaybackOwnsSession ? playbackSourceJourney?.lightColor : focusPresentation.journey?.lightColor}
             journeyRoutes={routes}
             routeEditingEnabled={canEditJourney && mutations !== null && !draftRoute && !playbackActive && !globePickActive && storyJourneyId === null}
@@ -5219,7 +5219,7 @@ export function LivingAtlasApp({
           journey={playbackJourney}
           playbackRoute={playbackJourneyRoute}
           fromMobileSheet={playbackEntryRef.current?.source === "mobile-sheet"}
-          projectedMarker={projectedRoutePointMarker}
+          projectedMarker={draftPlaybackOwnsSession ? undefined : projectedRoutePointMarker}
           initialCover={playbackSession.cover}
           homeNarrativeContext={playbackHomeNarrativeContext}
           onClose={handlePlaybackClose}

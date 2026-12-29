@@ -759,9 +759,9 @@ export function nearestEquivalentRotation(current: number, target: number) {
 }
 
 const NEARBY_FLIGHT_SPEED = 7.2;
-// A mobile stop reads closer than a fitted Journey (at most 1.72), but
+// A playback stop reads closer than a fitted Journey (at most 1.72), but
 // stays inside the particle globe's macro band, below detail map prewarm.
-const MOBILE_STOP_ZOOM = 2;
+const PLAYBACK_STOP_ZOOM = 2;
 type PlaybackFlight = { pitch: SpringValue; yaw: SpringValue; zoom: SpringValue };
 
 /** Follow the remaining turn, not a second timer. Keep the camera critically
@@ -6690,13 +6690,13 @@ export function ParticleEarthScene({
         }
         // Home or a plain point can follow a stop without a route overview.
         // They must not inherit the previous playback magnification.
-        const hadFittedZoom = Boolean(routeFocusFrame) || focusTarget?.zoom === MOBILE_STOP_ZOOM;
-        const mobileStop = currentCompactMobileLayout && intent?.kind === "point"
+        const hadFittedZoom = Boolean(routeFocusFrame) || focusTarget?.zoom === PLAYBACK_STOP_ZOOM;
+        const playbackStop = intent?.kind === "point"
           && Boolean(latestFocusFlightProfile.current);
         routeFocusFrame = getSphericalRouteFocus(intent?.route?.points ?? []);
         // A country-sized itinerary otherwise starts already filling the
-        // phone. Establish the limb of the planet before following the leg.
-        const overview = currentCompactMobileLayout && !reduceMotion && routeFocusFrame
+        // viewport. Establish the limb of the planet before following the leg.
+        const overview = !reduceMotion && routeFocusFrame
           && latestFocusFlightProfile.current === "overview";
         if (overview && routeFocusFrame) {
           routeFocusFrame = { ...routeFocusFrame, zoom: Math.min(routeFocusFrame.zoom, 0.84) };
@@ -6712,14 +6712,10 @@ export function ParticleEarthScene({
           && latestCenterFocusPoint.current
           && intent
         ) {
-          if (mobileStop) {
+          if (playbackStop) {
             // A user may have panned before resuming follow. Rebase onto the
             // painted longitude before clearing the manual offset.
             baseRotationY += interactiveRotationY;
-          } else if (latestFocusFlightProfile.current === "long-haul") {
-            interactiveZoom = Math.min(interactiveZoom, 0.78);
-          } else if (latestFocusFlightProfile.current === "regional") {
-            interactiveZoom = Math.min(interactiveZoom, 0.9);
           }
           rotationVelocityX = 0;
           rotationVelocityY = 0;
@@ -6727,12 +6723,12 @@ export function ParticleEarthScene({
         }
         pointFocusSettling = Boolean(intent?.kind === "point");
         routeFocusSettling = Boolean(intent?.kind === "route" && routeFocusFrame);
-        routeFocusZoomResetting = hadFittedZoom && !routeFocusFrame && !mobileStop;
+        routeFocusZoomResetting = hadFittedZoom && !routeFocusFrame && !playbackStop;
         applyFocusPoint(point);
         if (intent) {
           sampleFocusViewport(true);
           const target = GLOBE_MODE_CONFIG[currentMode];
-          const zoom = mobileStop ? MOBILE_STOP_ZOOM : routeFocusFrame?.zoom ?? intent.zoom;
+          const zoom = playbackStop ? PLAYBACK_STOP_ZOOM : routeFocusFrame?.zoom ?? intent.zoom;
           const solved = solveFocusRotationForViewport(
             intent.point,
             rotationXForLatitude(intent.point.lat),
@@ -6747,7 +6743,7 @@ export function ParticleEarthScene({
             rotationX: nearestEquivalentRotation(interactiveRotationX, solved.x),
             rotationY: nearestEquivalentRotation(baseRotationY, solved.y),
             zoom,
-            flight: mobileStop ? {
+            flight: playbackStop ? {
               pitch: { position: interactiveRotationX, velocity: focusTarget?.flight?.pitch.velocity ?? 0 },
               yaw: { position: baseRotationY, velocity: focusTarget?.flight?.yaw.velocity ?? 0 },
               zoom: { position: globe.scale.x / target.scale, velocity: focusTarget?.flight?.zoom.velocity ?? 0 },

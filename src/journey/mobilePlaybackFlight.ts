@@ -26,8 +26,8 @@ type FlightTarget = SVGElement | "overview" | null;
 function projectedOrigin(marker: FlightTarget, rect: PlaybackBridgeRect) {
   if (marker === "overview") return undefined;
   const box = marker?.getBoundingClientRect();
-  if (!box || !flightOrigin(box, rect)) return null;
-  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  if (!marker || !box || !flightOrigin(box, rect)) return null;
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2, marker };
 }
 
 // Called only after the existing video readiness/trim gate. The slot's
@@ -35,8 +35,12 @@ function projectedOrigin(marker: FlightTarget, rect: PlaybackBridgeRect) {
 export function openVideoAtMarker(slot: HTMLElement, marker: FlightTarget) {
   const element = slot.querySelector("video");
   const host = slot.closest<HTMLElement>(".journey-playback");
-  const rect = slot.parentElement?.getBoundingClientRect();
-  if (!element || !host || !rect || element.readyState < 2) return;
+  const stage = slot.offsetParent?.getBoundingClientRect();
+  if (!element || !host || !stage || element.readyState < 2) return;
+  // The waiting slot can still carry a spring transform. Use its resting
+  // inset, not the larger stage or a transient scaled rectangle.
+  const rect = { left: stage.left + slot.offsetLeft, top: stage.top + slot.offsetTop,
+    width: slot.offsetWidth, height: slot.offsetHeight };
   const anchor = projectedOrigin(marker, rect);
   if (anchor === null) return;
   return playMemorySplat(host, { element, rect }, "arrive", anchor, element);
@@ -45,10 +49,10 @@ export function openVideoAtMarker(slot: HTMLElement, marker: FlightTarget) {
 // A Stop can already display the decoded first image. Fly the aperture once,
 // leaving its inner frame at the exact geometry the first media slot inherits.
 export function openAtMarker(aperture: HTMLElement, marker: FlightTarget) {
-  const rect = aperture.getBoundingClientRect();
+  const element = aperture.querySelector("img");
+  const rect = (element ?? aperture).getBoundingClientRect();
   const anchor = projectedOrigin(marker, rect);
   if (anchor === null) return;
-  const element = aperture.querySelector("img");
   const host = aperture.closest<HTMLElement>(".journey-playback");
   if (host && element) {
     const splat = playMemorySplat(host, { element, rect }, "arrive", anchor, aperture);

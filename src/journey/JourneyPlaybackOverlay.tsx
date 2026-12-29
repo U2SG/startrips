@@ -13,6 +13,7 @@ import {
   IconChevronRight,
   IconPlayerPause,
   IconPlayerPlay,
+  IconWorld,
   IconX,
 } from "@tabler/icons-react";
 import { StartripsJourneyCue, StartripsWordmark } from "../brand/StartripsBrandMark";
@@ -252,7 +253,7 @@ export function JourneyPlaybackOverlay({
   const compactMobileLayout = useCompactMobileLayout();
   const overlayRef = useRef<HTMLDivElement>(null);
   const audioReactiveReducedMotion = reduceMotion ?? prefersReducedMotion();
-  const locate = compactMobileLayout && cameraFollowing !== false && !audioReactiveReducedMotion
+  const locate = cameraFollowing !== false && !audioReactiveReducedMotion
     ? projectedMarker : undefined;
   // #200 phase D: playback is a viewing capability, so this overlay reads the
   // product mode only for its media reader. In shared mode that is the
@@ -312,8 +313,7 @@ export function JourneyPlaybackOverlay({
     return () => window.clearTimeout(timer);
   }, [decodeWaitKey]);
   const statusLine = playbackStatusLine({ statusMessage, holdReason, decodeWaitElapsed });
-  const mapInteractive = (playbackMode === "full" || compactMobileLayout)
-    && (director.step?.kind === "travel" || director.step?.kind === "stop");
+  const mapInteractive = director.step?.kind === "travel" || director.step?.kind === "stop";
   const mapInteractiveRef = useRef(mapInteractive);
   mapInteractiveRef.current = mapInteractive;
   const explicitCameraIntentRef = useRef<number | null>(null);
@@ -425,12 +425,12 @@ export function JourneyPlaybackOverlay({
   const mediaSource = playbackMode === "quick-recap" ? quickRecapSourceJourney : journey;
   // Review P2: `exit()` only resets the local director; the overlay must also
   // tell the parent to drop playbackJourneyId, or playback can never close.
-  const requestClose = useCallback(() => {
-    const reason: PlaybackReturnReason = director.completed ? "completed" : "exited";
+  const closePlayback = useCallback((toGlobe: boolean) => {
+    const reason: PlaybackReturnReason = director.completed ? "completed" : toGlobe ? "globe" : "exited";
     const position = committedPositionRef.current;
     const root = overlayRef.current;
     const beat = director.step;
-    if (fromMobileSheet && locate && root?.parentElement && journey
+    if ((fromMobileSheet || toGlobe) && locate && root?.parentElement && journey
       && (beat?.kind === "stop" || beat?.kind === "media")) {
       const point = journey.routePoints[beat.pointIndex];
       const frame = visibleFrame(root);
@@ -442,6 +442,7 @@ export function JourneyPlaybackOverlay({
     exit();
     onClose({ reason, position });
   }, [director.completed, director.step, exit, fromMobileSheet, journey, locate, mediaSource, onClose]);
+  const requestClose = useCallback(() => closePlayback(false), [closePlayback]);
   useMobileSurfaceHistory(compactMobileLayout && fromMobileSheet, "journey-playback", requestClose);
   const [mediaReads, setMediaReads] = useState<Record<string, MediaRead>>(() => {
     if (!journey) return {};
@@ -1897,6 +1898,11 @@ export function JourneyPlaybackOverlay({
             }}
           />
         </div>
+        {!compactMobileLayout && projectedMarker ? (
+          <button type="button" title="回到地球" aria-label="回到地球" onClick={() => closePlayback(true)}>
+            <IconWorld size={20} stroke={1.35} aria-hidden="true" />
+          </button>
+        ) : null}
       </nav>
 
       {/* ── Soundtrack light strip (hidden engine; follows playing) ─────── */}

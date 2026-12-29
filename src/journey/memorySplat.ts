@@ -3,7 +3,7 @@ import { memoryRibbon } from "./memoryRibbon";
 import { motionTokens } from "../motion/tokens";
 import { dimensions, surface, type MemorySurface, type MemoryFrame } from "./memoryFrame";
 
-type Anchor = { x: number; y: number };
+type Anchor = { x: number; y: number; marker?: SVGElement };
 type Direction = "cover" | "arrive" | "return";
 
 export function splatGrid(width: number, height: number, limit: number) {
@@ -53,7 +53,14 @@ export function playMemorySplat(
   const width = w * fit, height = h * fit;
   const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
   const span = Math.min(vw, vh);
-  const target = anchor ?? { x: vw / 2, y: vh * 0.47 };
+  const wide = host.dataset.mobileV2 === "off";
+  const wideCover = wide && direction === "cover";
+  const target = anchor ?? { x: vw * (wideCover ? 0.62 : 0.5), y: vh * 0.47 };
+  // Quick Recap may reach a photo before the camera has stopped. Follow
+  // the globe's own projection in CSS pixels without a layout read per frame.
+  const marker = anchor?.marker;
+  const startX = Number(marker?.dataset.anchorX), startY = Number(marker?.dataset.anchorY);
+  let focusX = target.x, focusY = target.y;
   const small = navigator.hardwareConcurrency <= 4
     || !!document.querySelector('.particle-earth-scene[data-quality="low"]');
   const scale = Math.min(window.devicePixelRatio, 2, Math.sqrt((small ? 340000 : 820000) / (vw * vh)));
@@ -94,12 +101,13 @@ export function playMemorySplat(
   grain.fillStyle = "rgba(0,0,0,0.04)";
   grain.fillRect(0, 0, 64, 64);
   grain.fillStyle = "white";
-  for (let y = 2; y < 64; y += 4) {
-    for (let x = 2; x < 64; x += 4) {
-      grain.beginPath();
-      grain.arc(x + random() - 0.5, y + random() - 0.5, 0.55 + 0.95 * random(), 0, Math.PI * 2);
-      grain.fill();
-    }
+  const jitter = wide ? 3.8 : 1;
+  for (let i = 0; i < 256; i++) {
+    const x = (i % 16) * 4 + 2, y = Math.floor(i / 16) * 4 + 2;
+    grain.beginPath();
+    grain.arc(x + (random() - 0.5) * jitter, y + (random() - 0.5) * jitter,
+      0.55 + 0.95 * random(), 0, Math.PI * 2);
+    grain.fill();
   }
   weave.fillStyle = weave.createPattern(grain.canvas, "repeat")!;
   weave.fillRect(0, 0, weave.canvas.width, weave.canvas.height);
@@ -138,9 +146,17 @@ export function playMemorySplat(
     const settle = smooth(0.41, 0.81, p);
     const unwind = direction === "cover" ? smooth(0.41, 0.67, p) : 1;
     const twist = 1 - settle;
-    const centerX = target.x + (cx - target.x) * settle;
-    const centerY = target.y + (cy - target.y) * settle;
-    const radius = span * 1.29 * bloom;
+    if (settle < 1 && marker?.isConnected && marker.style.display !== "none") {
+      const x = target.x + Number(marker.dataset.anchorX) - startX;
+      const y = target.y + Number(marker.dataset.anchorY) - startY;
+      if (x >= 0 && x <= vw && y >= 0 && y <= vh) {
+        focusX = x;
+        focusY = y;
+      }
+    }
+    const centerX = focusX + (cx - focusX) * settle;
+    const centerY = focusY + (cy - focusY) * settle;
+    const radius = (wideCover ? span * 1.08 : span * 1.29) * bloom;
     const alpha = smooth(0, 0.17, p) * (1 - smooth(0.72, 0.98, p));
     ctx.clearRect(0, 0, vw, vh);
     // Briefly lower the map exposure as the photograph takes focus.
@@ -169,9 +185,16 @@ export function playMemorySplat(
         const side = unwind * radius * twist;
         const front = (1 - unwind) * lens;
         a.px = centerX + (x * 0.86 + tilt * 0.51) * front + u * (width * settle + side);
-        a.py = centerY + (tilt * 0.86 - x * 0.51) * front + (x * 0.52 - u * 0.45) * side;
+        a.py = centerY + (tilt * 0.86 - x * 0.51) * front
+          + (x * 0.52 - u * 0.45) * side * (wide ? 0.74 : 1);
         a.hx = (x * 2.2 + y * 0.6) * front * a.breadth;
         a.hy = ((y * 2.1 - x * 1.25 + 0.44) * front + (1 + y) * side) * a.breadth + height * settle;
+        if (wide) {
+          // Taper only the free ends in flight. The landing spans the full media.
+          const edge = smooth(0.36, 0.5, Math.abs(u)) * twist;
+          a.hx *= 1 - edge;
+          a.hy *= 1 - edge;
+        }
         if (i === 0) continue;
         const prev = orbit[i - 1];
         ctx.setTransform(scale * (a.px - prev.px), scale * (a.py - prev.py), scale * a.hx, scale * a.hy,
@@ -186,7 +209,7 @@ export function playMemorySplat(
       const scatter = twist * a.size * radius * 0.31;
       const x = b.px + b.hx * a.v + (a.z - 0.5) * scatter;
       const y = b.py + b.hy * a.v + a.v * scatter;
-      const r = (width / cols * settle * 0.35 + twist * 3.1) * a.size;
+      const r = (width / cols * settle * (wide ? 0.24 : 0.35) + twist * (wide ? 5.6 : 3.1)) * a.size;
       ctx.drawImage(atlas, a.sx, a.sy, tile, tile, x - r, y - r, r * 2, r * 2);
     }
     ctx.globalCompositeOperation = "source-over";
