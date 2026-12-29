@@ -501,13 +501,8 @@ async function startPlayback(page, source = "atlas") {
   const menu = page.locator('.living-atlas__playback-mode-menu [data-playback-mode-option="full"]');
   await menu.waitFor({ state: "visible" });
   await menu.click();
-  if (await page.locator(".journey-playback").count() === 0) {
-    await page.waitForFunction(() => {
-      const button = document.querySelector(".living-atlas__active-play");
-      return button instanceof HTMLButtonElement && !button.disabled;
-    });
-    await play.click();
-  }
+  // These fixtures have no soundtrack preparation step. The menu click
+  // owns entry even if React has not mounted the dialog in the next task.
   await page.locator('.journey-playback[data-playback-mode="full"]').waitFor({ state: "visible" });
   await page.locator(".journey-playback__tempo select").selectOption("immersive");
 }
