@@ -503,20 +503,75 @@
   opacity: 0.42;
 }
 
+/* Continue the login composition without a second panel over the Earth. */
+.auth-chooser {
+  position: relative;
+  grid-area: 1 / 2;
+  justify-self: end;
+  width: min(100%, 430px);
+  min-width: 0;
+  max-height: 78svh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--startrips-line) transparent;
+  color: var(--startrips-starlight);
+}
+
+.auth-chooser h1 {
+  margin: 0 0 clamp(28px, 5vh, 52px);
+  font: 400 clamp(36px, 3.4vw, 48px)/1.24 var(--archive-serif);
+  letter-spacing: .02em;
+}
+
 .auth-choice-list {
-  display: grid;
-  gap: 10px;
-  margin-top: 24px;
+  border-top: 1px solid var(--startrips-line);
 }
 
 .auth-choice-list button {
-  display: flex;
-  justify-content: space-between;
-  border: 1px solid rgba(240, 234, 220, 0.18);
-  padding: 14px;
-  color: inherit;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(10px, 1.2vw, 18px);
+  width: 100%;
+  min-height: 76px;
+  padding: 18px 8px 18px 0;
+  border: 0;
+  border-bottom: 1px solid var(--startrips-line);
   background: transparent;
+  color: inherit;
+  text-align: start;
   cursor: pointer;
+}
+
+.auth-choice-list strong {
+  overflow-wrap: anywhere;
+  font: 400 clamp(19px, 1.6vw, 24px)/1.45 var(--archive-serif);
+}
+
+.auth-choice-bearing { color: var(--startrips-aurora); transform: rotate(32deg); }
+
+.auth-choice-list span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--startrips-muted);
+  font: 500 13px/1.4 var(--archive-sans);
+}
+
+.auth-choice-list button:focus-visible {
+  outline: 2px solid var(--startrips-aurora);
+  outline-offset: -2px;
+}
+.auth-choice-list button:disabled { opacity: .62; cursor: wait; }
+.auth-choice-list button:is(:hover, :focus-visible, :active):enabled span {
+  color: var(--startrips-starlight);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auth-choice-list span svg,
+  .auth-choice-bearing { transition: transform var(--motion-ui) var(--motion-ease-out); }
+  .auth-choice-list button:is(:hover, :focus-visible):enabled span svg { transform: translateX(4px); }
+  .auth-choice-list button:is(:hover, :focus-visible):enabled .auth-choice-bearing { transform: rotate(64deg); }
 }
 
 .auth-card--login-v3.is-handoff {

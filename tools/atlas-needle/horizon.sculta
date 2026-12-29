@@ -1,0 +1,6 @@
+# A folded horizon. Each cross-section spans the boundary between
+# individual grains of light and a continuous photographic emulsion.
+def swell(t) = 29-15*sin(3.141593*(t-0.12))-6*sin(6.283185*(t+0.27))
+def twist(t) = 1.5*sin(4.2*t)-0.65
+def sliceAt(t) = [(swell(t)+s*cos(twist(t))-d*sin(twist(t)), s*sin(twist(t))+d*cos(twist(t))) for (s,d) in [(-7,-0.2),(7,-0.2),(7,0.2),(-7,0.2)]]
+horizon = loft([(100*i/64,sliceAt(i/64)) for i in range(65)])

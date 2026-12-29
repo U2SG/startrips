@@ -70,8 +70,12 @@ export type SharedElementMorphOptions = {
   /** Called after the destination is committed, before it can paint. */
   afterUpdate?: () => void;
   name: string;
-  /** Desktop Atlas cover and its own Story page share one reversible path. */
-  coverFlight?: { assetId: string; direction: "open" | "return" };
+  /** Atlas cover and its own Story page share one reversible path. */
+  coverFlight?: {
+    assetId: string;
+    direction: "open" | "return";
+    scatter?: (source: HTMLElement, picture: DOMRect, opening: boolean, plane: HTMLElement) => (() => void) | undefined;
+  };
   durationMs?: number;
   /** A signed video read/seek can take longer than the geometry animation. */
   readinessTimeoutMs?: number;
@@ -166,10 +170,12 @@ export function runSharedElementMorph({
   const handoff = coverFlight && activeCover?.name === name && activeCover.assetId === coverFlight.assetId
     ? activeCover.sample() : undefined;
   cancelActiveMorph?.();
+  let stopScatter: (() => void) | undefined;
   let externalCleanupDone = false;
   const cleanupExternal = () => {
     if (externalCleanupDone) return;
     externalCleanupDone = true;
+    stopScatter?.();
     onCleanup?.();
   };
   const updateWithoutMorph = () => {
@@ -227,7 +233,10 @@ export function runSharedElementMorph({
     objectPosition: computed.objectPosition,
     // While the Story read settles, the still is exactly the clipped card.
     borderRadius: aperture?.borderRadius ?? computed.borderRadius,
-    ...(aperture ? { maskImage: aperture.maskImage, maskComposite: aperture.maskComposite } : {}),
+    ...(aperture ? {
+      maskImage: aperture.maskImage, maskComposite: aperture.maskComposite,
+      maskSize: aperture.maskSize, maskPosition: aperture.maskPosition, maskRepeat: aperture.maskRepeat,
+    } : {}),
     transform: "none",
     transformOrigin: "top left",
     boxSizing: "border-box",
@@ -295,6 +304,7 @@ export function runSharedElementMorph({
     if (target?.style.visibility === "hidden") target.style.visibility = previousTargetVisibility;
     releaseClaim();
     clone.remove();
+    window.removeEventListener("pointerdown", onTakeover, true);
     window.removeEventListener("resize", cleanup);
     window.removeEventListener("orientationchange", cleanup);
     window.removeEventListener("blur", cleanup);
@@ -363,6 +373,7 @@ export function runSharedElementMorph({
         const frame = opening ? openingFrame : candidate.parentElement;
         const flight = animateCover(clone, card, picture, frame, opening, handoff);
         animation = flight.animation;
+        stopScatter = coverFlight.scatter?.(source, picture, opening, clone);
         activeCover = { name, assetId: coverFlight.assetId, sample: flight.sample };
       } else {
         animation = clone.animate(framesFor(targetRect), {
@@ -375,6 +386,12 @@ export function runSharedElementMorph({
     }
   };
   cancelActiveMorph = cleanup;
+  // Preserve the spring sample until the reverse command can inherit it.
+  const onTakeover = (event: PointerEvent) => {
+    if (event.target instanceof Element && event.target.closest(".journey-story__close")) return;
+    cleanup();
+  };
+  if (coverFlight?.scatter) window.addEventListener("pointerdown", onTakeover, true);
   window.addEventListener("resize", cleanup);
   window.addEventListener("orientationchange", cleanup);
   window.addEventListener("blur", cleanup);
@@ -430,7 +447,7 @@ function animateCover(
   opening: boolean, handoff?: SpringValue,
 ) {
   const aperture = frame ? getComputedStyle(frame) : null;
-  const arched = Boolean(aperture && aperture.borderTopLeftRadius !== "0px");
+  const arched = Boolean(aperture && aperture.borderTopLeftRadius !== "0px" && !frame?.closest(".mobile-v2__sheet"));
   const mask = aperture && aperture.maskImage !== "none" ? aperture.maskImage : null;
   const initial = handoff ?? { position: opening ? 0 : 1, velocity: 0 };
   const destination = opening ? 1 : 0;
