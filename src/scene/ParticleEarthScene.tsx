@@ -5569,7 +5569,16 @@ export function ParticleEarthScene({
       targetAttribute.needsUpdate = true;
     };
 
+    // ResizeObserver runs after animation callbacks. Resizing the WebGL
+    // drawing buffer there erases the frame before the browser presents it.
+    // Coalesce observer and window events, then resize and draw in one turn.
+    let sizePending = false;
     const resize = () => {
+      sizePending = true;
+      wakeRenderLoop();
+    };
+    const applySceneSize = () => {
+      sizePending = false;
       const bounds = host.getBoundingClientRect();
       targetSize.set(Math.max(1, bounds.width), Math.max(1, bounds.height));
       applyRendererBudget();
@@ -5701,7 +5710,7 @@ export function ParticleEarthScene({
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(host);
     window.addEventListener("resize", resize);
-    resize();
+    applySceneSize();
 
     const updateParticleLodDebug = () => {
       const refinementCount = activeRefinementLayer
@@ -5790,6 +5799,7 @@ export function ParticleEarthScene({
     const render = (now: number) => {
       animationFrame = 0;
       if (disposed) return;
+      if (sizePending) applySceneSize();
       // Read the viewport before mutating route text and paths. Both Home
       // and the focus signal share this canvas origin for the entire frame.
       if (routeVectorOpacity > 0.01) sampleJourneyConnectorCard(false);
