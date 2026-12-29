@@ -68,7 +68,7 @@ export function parseCityList(payload: { cities?: unknown }): CityPoint[] {
       : undefined;
     cities.push({
       name,
-      ...(localizedName ? { localizedName } : {}),
+      localizedName,
       latitude,
       longitude,
       population,
@@ -322,7 +322,18 @@ export function loadCityTiers(path = "/earth/cities.json"): Promise<{ cities: Ci
   if (!request) {
     request = fetch(path, { cache: "force-cache" }).then(async (response) => {
       if (!response.ok) throw new Error("City label data is unavailable");
-      return { cities: parseCityList(await response.json()) };
+      const payload = await response.json();
+      const rows = payload.cities;
+      // The regional tier first arrives in the middle of a camera flight.
+      // Bound the synchronous work and publish only the complete, ordered tier.
+      const batch = 3072;
+      if (!Array.isArray(rows) || rows.length <= batch) return { cities: parseCityList(payload) };
+      const cities: CityPoint[] = [];
+      for (let i = 0; i < rows.length; i += batch) {
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        cities.push(...parseCityList({ cities: rows.slice(i, i + batch) }));
+      }
+      return { cities };
     }).catch((error) => {
       cityCache.delete(path);
       throw error;

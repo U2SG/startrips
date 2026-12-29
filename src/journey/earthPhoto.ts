@@ -29,8 +29,8 @@ export function flyEarthPhoto(source: MemorySurface, box: Box, direction: Flight
   // of pinholes now takes fewer canvas calls while the route is moving.
   const home = direction === "first";
   const departure = home ? document.querySelector('[data-earth-photo="leave"]') : null;
-  const group = home || direction === "leave" ? 4 : 3;
-  const limit = direction === "leave" ? 25 : home ? 44 : 88;
+  const group = home || direction === "leave" ? 5 : 3;
+  const limit = direction === "leave" ? 16 : home ? 30 : 80;
   const { cols: across, rows: down } = splatGrid(box.width, box.height, small ? Math.ceil(limit / 2) : limit);
   const cols = across * group, rows = down * group;
   const pixels = surface(cols, rows);
@@ -142,7 +142,7 @@ export function flyEarthPhoto(source: MemorySurface, box: Box, direction: Flight
         const gather = ramp(p * 1.84), spread = ramp((p - .34) / .66);
         const x = (a.x + (a.mx - a.x) * gather) * (1 - spread) + a.tx * spread;
         const y = (a.y + (a.my - a.y) * gather) * (1 - spread) + a.ty * spread;
-        const size = 10 + 8 * a.z + gather * (6 + 12 * a.z) + cell * group * spread * spread;
+        const size = group * (3 + 2.5 * a.z + gather * (2 + 4 * a.z) + cell * spread * spread);
         ctx.drawImage(atlas, a.sx, a.sy, stamp, stamp, x - size / 2, y - size / 2, size, size);
       }
       id = requestAnimationFrame(draw);
