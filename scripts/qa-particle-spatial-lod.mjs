@@ -83,15 +83,17 @@ try {
       { earthAssets, loadEarthAsset },
       {
         PARTICLE_BASE_LAND_SOURCE, PARTICLE_REFINEMENT_LAND_SOURCE, COASTLINE_LOD_VERTEX_BUDGET,
-        rasterizeLandMask, readLandPolygons, sampleGlobalLandPositions,
+        isParticleLand, rasterizeLandMask, readLandPolygons, sampleGlobalLandPositions,
       },
       { buildSphericalRingSegments, GEOGRAPHIC_SURFACE_RADIUS },
       { QUALITY_PROFILE },
+      { buildRegionalLandSample, PARTICLE_REFINEMENT_CAPS, resolveParticleRefinementRegion },
     ] = await Promise.all([
       import("/src/scene/earthAssetLoader.ts"),
       import("/src/scene/earthLandData.ts"),
       import("/src/scene/geo.ts"),
       import("/src/scene/renderBudget.ts"),
+      import("/src/scene/particleSpatialLod.ts"),
     ]);
     const rasterize = async ({ path, maskWidth, maskHeight }) => {
       const response = await fetch(path);
@@ -106,7 +108,10 @@ try {
     const [base, refinement, binaryMask] = await Promise.all([
       rasterize(PARTICLE_BASE_LAND_SOURCE),
       rasterize(PARTICLE_REFINEMENT_LAND_SOURCE),
-      loadEarthAsset({ kind: "mask", path: earthAssets.refinementMask }),
+      fetch(earthAssets.refinementMask).then(async (response) => {
+        if (!response.ok) throw new Error("Missing refinement mask");
+        return new Uint8Array(await response.arrayBuffer());
+      }),
     ]);
     if (binaryMask?.length !== refinement.mask.length) throw new Error("Missing or invalid refinement mask");
     let differentCells = 0;
@@ -120,6 +125,33 @@ try {
     const refinementCoverageDifference = differentCells / (
       PARTICLE_REFINEMENT_LAND_SOURCE.maskWidth * PARTICLE_REFINEMENT_LAND_SOURCE.maskHeight
     );
+
+    // Both paths must produce identical particle coordinates and LOD order,
+    // including after a different request for the same region is cancelled.
+    const region = resolveParticleRefinementRegion({ lat: 22.3193, lon: 114.1694 });
+    const { maskWidth: refinementWidth, maskHeight: refinementHeight } = PARTICLE_REFINEMENT_LAND_SOURCE;
+    for (const count of Object.values(PARTICLE_REFINEMENT_CAPS)) {
+      const request = { kind: "land", path: earthAssets.refinementMask, region, count };
+      const controller = new AbortController();
+      const stale = loadEarthAsset(request, controller.signal);
+      const fresh = loadEarthAsset(request);
+      controller.abort();
+      if ((await stale) !== null) throw new Error("Cancelled sample was delivered");
+      const actual = await fresh;
+      const expected = await buildRegionalLandSample({
+        region, count,
+        isLand: (lat, lon) => isParticleLand(binaryMask, refinementWidth, refinementHeight, lat, lon),
+        shouldContinue: () => true,
+        yieldControl: async () => {},
+      });
+      for (const key of ["positions", "lodThresholds"]) {
+        const values = actual?.[key];
+        if (!values?.length || values.length !== expected[key].length
+          || !values.every((value, index) => Object.is(value, expected[key][index]))) {
+          throw new Error(`Worker changed ${key} at particle cap ${count}`);
+        }
+      }
+    }
 
     const positionKey = (positions, index) => (
       `${positions[index].toFixed(6)}:${positions[index + 1].toFixed(6)}:${positions[index + 2].toFixed(6)}`

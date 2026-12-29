@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import type { EarthAssetMessage, EarthAssetResult } from "./earthAssetLoader";
-import { PARTICLE_REFINEMENT_LAND_SOURCE } from "./earthLandData";
+import { isParticleLand, PARTICLE_REFINEMENT_LAND_SOURCE } from "./earthLandData";
+import { buildRegionalLandSample } from "./particleSpatialLod";
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 
@@ -48,38 +49,76 @@ function loadRings(path: string) {
   return ringsRequest;
 }
 
+const { maskWidth, maskHeight } = PARTICLE_REFINEMENT_LAND_SOURCE;
+let landMask: { path: string; request: Promise<Uint8Array<ArrayBuffer>> } | null = null;
+
+function loadLandMask(path: string) {
+  if (landMask?.path !== path) {
+    const request = fetchBinary(path).then((buffer) => {
+      if (buffer.byteLength !== Math.ceil(maskWidth * maskHeight / 8)) throw new Error("Invalid land mask size");
+      return new Uint8Array(buffer);
+    });
+    landMask = { path, request };
+    request.catch(() => {
+      if (landMask?.request === request) landMask = null;
+    });
+  }
+  return landMask.request;
+}
+
 const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+const active = new Set<number>();
+
+// Let cancellation and unrelated asset requests run between sampling batches.
+const yieldControl = () => new Promise<void>((resolve) => scope.setTimeout(resolve, 0));
 
 scope.onmessage = async ({ data }: MessageEvent<EarthAssetMessage>) => {
-  const { id, path } = data;
+  const { id } = data;
+  if (data.kind === "cancel") {
+    active.delete(id);
+    return;
+  }
+  active.add(id);
+  const { path } = data;
   try {
-    let value: Float32Array<ArrayBuffer> | Uint8Array<ArrayBuffer>;
+    if (data.kind === "land") {
+      const mask = await loadLandMask(path);
+      if (!active.has(id)) return;
+      const value = await buildRegionalLandSample({
+        region: data.region,
+        count: data.count,
+        isLand: (lat, lon) => isParticleLand(mask, maskWidth, maskHeight, lat, lon),
+        shouldContinue: () => active.has(id),
+        yieldControl,
+      });
+      if (!value || !active.has(id)) return;
+      scope.postMessage({ id, value } satisfies EarthAssetResult, [value.positions.buffer, value.lodThresholds.buffer]);
+      return;
+    }
+    let value: Float32Array<ArrayBuffer>;
     if (data.kind === "regional") {
       const [rings, { buildRegionalCoastlinePositions }] = await Promise.all([
         loadRings(path),
         import("./coastlineSpatialLod"),
       ]);
+      if (!active.has(id)) return;
       value = buildRegionalCoastlinePositions({ rings, region: data.region, quality: data.quality });
     } else {
       const buffer = await fetchBinary(path);
-      if (data.kind === "mask") {
-        const { maskWidth, maskHeight } = PARTICLE_REFINEMENT_LAND_SOURCE;
-        if (buffer.byteLength !== Math.ceil(maskWidth * maskHeight / 8)) throw new Error("Invalid land mask size");
-        value = new Uint8Array(buffer);
-      } else {
-        if (buffer.byteLength === 0 || buffer.byteLength % 12 !== 0) throw new Error("Invalid position buffer size");
-        const positions = new Float32Array(buffer);
-        if (!littleEndian) {
-          const encoded = new DataView(buffer);
-          for (let index = 0; index < positions.length; index += 1) {
-            positions[index] = encoded.getFloat32(index * 4, true);
-          }
+      if (!active.has(id)) return;
+      if (buffer.byteLength === 0 || buffer.byteLength % 12 !== 0) throw new Error("Invalid position buffer size");
+      value = new Float32Array(buffer);
+      if (!littleEndian) {
+        const encoded = new DataView(buffer);
+        for (let index = 0; index < value.length; index += 1) {
+          value[index] = encoded.getFloat32(index * 4, true);
         }
-        value = positions;
       }
     }
     scope.postMessage({ id, value } satisfies EarthAssetResult, [value.buffer]);
   } catch {
-    scope.postMessage({ id, value: null } satisfies EarthAssetResult);
+    if (active.has(id)) scope.postMessage({ id, value: null } satisfies EarthAssetResult);
+  } finally {
+    active.delete(id);
   }
 };
