@@ -1054,7 +1054,6 @@
 .journey-playback[data-mobile-v2="off"]:is([data-playback-phase="intro"], [data-playback-phase="outro"]) .journey-playback__stage {
   align-content: center;
   justify-items: start;
-  padding-inline: 7vw;
   text-align: left;
   gap: clamp(12px, 3vh, 32px);
 }
@@ -1069,6 +1068,7 @@
 .journey-playback[data-mobile-v2="off"] :is(.journey-playback__intro, .journey-playback__outro, .journey-playback__intro-brand, .journey-playback__outro-brand) {
   position: relative;
   z-index: var(--z-content-2);
+  margin-inline-start: max(0px, 7vw - 48px);
   text-shadow: 0 2px 18px #020908;
 }
 
