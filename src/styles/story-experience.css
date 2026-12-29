@@ -1,9 +1,53 @@
 /* Desktop Story is an open composition over the atlas, with one quiet edit entry. */
 .journey-story-backdrop:has(> [data-story-layout="desktop"]) {
   padding: 20px clamp(20px, 3vw, 56px);
-  background: rgb(7 12 14 / 62%);
-  backdrop-filter: blur(20px) saturate(.55);
-  -webkit-backdrop-filter: blur(20px) saturate(.55);
+  background: transparent;
+}
+
+/* The cover reveal and the next page may show the same photo. Neither
+   neighbour should peek through the opening crop of the flying picture. */
+body:has(> [data-shared-element-clone^="journey-cover-"])
+  .journey-story[data-story-layout="desktop"] .story-media-pages__page:not([data-media-page="current"]) {
+  opacity: 0 !important;
+}
+
+/* The Story portal unmounts immediately on Escape. Keep only the scrim on
+   its persistent host so the globe can emerge without delaying focus return.
+   Narrow the relational selector to the portal's direct children. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-overlay-220) - 1);
+  pointer-events: none;
+  background: rgb(2 9 11 / 78%);
+  opacity: 0;
+  visibility: hidden;
+}
+body:has(> .journey-story-backdrop > [data-story-layout="desktop"])::before {
+  visibility: visible;
+  opacity: 1;
+}
+/* The particle host and the portaled reader remain visible. Fade the old UI
+   independently, including account controls and the card's route connector.
+   Opacity keeps the real card measurable for the reverse handoff. */
+body:has(> .journey-story-backdrop > [data-story-layout="desktop"]) :is(
+  .living-atlas[data-mobile-v2="off"], .account-dock, .particle-earth-journey-connector, .particle-earth-exposure
+) {
+  opacity: 0 !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .living-atlas[data-mobile-v2="off"], .account-dock, .particle-earth-journey-connector, .particle-earth-exposure {
+    transition: opacity var(--motion-ui) var(--motion-ease-out-soft);
+  }
+  body::before {
+    transition: opacity var(--motion-content) var(--motion-ease-out-soft), visibility var(--motion-content);
+  }
+  /* The incoming picture is measured once at commit. Do not move its
+     destination underneath the shared-element flight. */
+  .journey-story[data-story-layout="desktop"].motion-staged > .journey-story__layout {
+    animation: atlasBackdropIn var(--motion-content) var(--motion-ease-out-soft);
+  }
 }
 
 .journey-story[data-story-layout="desktop"] {

@@ -1,9 +1,44 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
+  coverFlightGeometry,
   runSharedElementMorph,
   scrollInvalidatesSharedElementMorph,
 } from "./sharedElement";
+
+describe("desktop cover flight", () => {
+  const card = { left: 1040, top: 110, width: 320, height: 360 };
+
+  it.each([
+    { left: 275, top: 72, width: 360, height: 720 },
+    { left: 35, top: 202, width: 920, height: 460 },
+  ])("recovers the card crop and lands on all $width × $height pixels", (picture) => {
+    const start = coverFlightGeometry(card, picture, 0, true);
+    expect(start.x + start.insetX * start.scale).toBeCloseTo(card.left);
+    expect(start.y + start.insetY * start.scale).toBeCloseTo(card.top);
+    expect((picture.width - 2 * start.insetX) * start.scale).toBeCloseTo(card.width);
+    expect((picture.height - 2 * start.insetY) * start.scale).toBeCloseTo(card.height);
+    expect(start.rx * start.scale).toBeCloseTo(card.width / 2);
+    expect(coverFlightGeometry(card, picture, 1, true)).toEqual({
+      x: picture.left, y: picture.top, scale: 1, insetX: 0, insetY: 0, rx: 0, ry: 0,
+    });
+  });
+
+  it("travels above the chord and keeps the short-screen crop valid through spring overshoot", () => {
+    const picture = { left: 10, top: 60, width: 800, height: 460 };
+    const middle = coverFlightGeometry(card, picture, .5, false);
+    const chord = (card.top + card.height / 2 + picture.top + picture.height / 2) / 2;
+    expect(middle.y + picture.height * middle.scale / 2).toBeLessThan(chord);
+    for (const position of [-.014, .5, 1.014]) {
+      const frame = coverFlightGeometry(card, picture, position, false);
+      expect(frame.rx).toBe(0);
+      expect(frame.ry).toBe(0);
+      expect(frame.insetX).toBeGreaterThanOrEqual(0);
+      expect(frame.insetY).toBeGreaterThanOrEqual(0);
+      expect(frame.scale).toBeGreaterThan(0);
+    }
+  });
+});
 
 describe("runSharedElementMorph (#18)", () => {
   it("falls back to the state update when no visible source is available", () => {

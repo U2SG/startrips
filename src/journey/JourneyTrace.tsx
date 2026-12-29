@@ -13,7 +13,7 @@ function marker(role: keyof typeof waypointFacets, { x, y }: CoverRouteVec, scal
       {waypointFacets[role].map(([alpha, d]) => <path key={d} fillOpacity={alpha} d={d} />)}
       {role === "origin"
         ? <circle r="2.8" fill="none" stroke="currentColor" strokeWidth="1.2" />
-        : <circle r="2.4" />}
+        : <circle r="2.4" data-trace-tip="" />}
     </g>
   );
 }

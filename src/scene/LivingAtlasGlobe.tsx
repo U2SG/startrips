@@ -284,6 +284,7 @@ type AtlasEarthPresentation = Pick<
   | "focusRevision"
   | "focusEnabled"
   | "focusFlightPending"
+  | "globeFocusMode"
   | "focusFlightProfile"
   | "focusColor"
   | "journeyRoutes"
@@ -395,6 +396,7 @@ export function PersistentEarthProvider({ children }: { children: ReactNode }) {
                   initialCameraAnchor={atlas?.initialCameraAnchor}
                   focusRevision={atlas?.focusRevision}
                   focusEnabled={atlas?.focusEnabled}
+                  globeFocusMode={atlas?.globeFocusMode}
                   focusFlightProfile={atlas?.focusFlightProfile}
                   focusColor={atlas?.focusColor}
                   centerFocusPoint={Boolean(atlas)}
@@ -1154,6 +1156,7 @@ export function LivingAtlasGlobe({
       focusRevision,
       focusEnabled,
       focusFlightPending,
+      globeFocusMode,
       focusFlightProfile,
       focusColor,
       journeyRoutes,
@@ -1201,6 +1204,7 @@ export function LivingAtlasGlobe({
     focusRevision,
     focusEnabled,
     focusFlightPending,
+    globeFocusMode,
     focusFlightProfile,
     focusRoute,
     initialCameraAnchor,

@@ -839,7 +839,7 @@ function JourneyCardMedia({
 
   if (!asset) return null;
   return (
-    <figure className={`living-atlas__active-media is-${read.status}`}>
+    <figure className={`living-atlas__active-media is-${read.status}`} data-cover-stop={asset.routePointId ?? ""}>
       {read.status === "ready" && asset.mimeType.startsWith("video/") ? (
         <video
           src={read.url}
@@ -3262,6 +3262,9 @@ export function LivingAtlasApp({
 
     runSharedElementMorph({
       source: sourceElement,
+      coverFlight: !isMobileV2 && !routePointId && sharedAssetId && presentJourneyCoverOpening
+        && (mediaPresentation === "classic" || mediaPresentation === "note-overlay")
+        ? { assetId: sharedAssetId, direction: "open" } : undefined,
       name: routePointId
         ? `place-media-${journeyId}-${routePointId}-${sharedAssetId ?? "media"}`
         : `journey-cover-${journeyId}`,
@@ -3281,12 +3284,11 @@ export function LivingAtlasApp({
         const direct = [...stage.querySelectorAll<HTMLElement>("[data-shared-media-id]")]
           .find((element) => element.dataset.sharedMediaId === sharedAssetId);
         if (direct) return direct;
-        // #555: one asset can be two Story pages (the Journey cover opening and
-        // the canonical cover); the current page is the destination.
-        return [...stage.querySelectorAll<HTMLElement>("[data-media-page-id]")]
-          .sort((a, b) => Number(b.dataset.mediaPage === "current") - Number(a.dataset.mediaPage === "current"))
-          .find((element) => element.dataset.mediaPageId === sharedAssetId
-            && element.dataset.mediaPageReady === "true") ?? null;
+        // #555: one asset can be both the opening and the next page.
+        // A ready neighbour must never become the landing rectangle.
+        const page = stage.querySelector<HTMLElement>('[data-media-page="current"]');
+        return page?.dataset.mediaPageId === sharedAssetId && page.dataset.mediaPageReady === "true"
+          ? page : null;
       },
       // #489 C/V6: the page that will carry this asset exists in the opening
       // commit, well before its read/decode publishes readiness. Hand it to the
@@ -3295,9 +3297,8 @@ export function LivingAtlasApp({
       claimDestination: () => {
         if (!sharedAssetId) return null;
         const stage = document.querySelector<HTMLElement>(".journey-story .journey-story__media");
-        return [...stage?.querySelectorAll<HTMLElement>("[data-media-page-id]") ?? []]
-          .sort((a, b) => Number(b.dataset.mediaPage === "current") - Number(a.dataset.mediaPage === "current"))
-          .find((element) => element.dataset.mediaPageId === sharedAssetId) ?? null;
+        const page = stage?.querySelector<HTMLElement>('[data-media-page="current"]');
+        return page?.dataset.mediaPageId === sharedAssetId ? page : null;
       },
       // Signed reads/decode settle after the opening commit. Keep the source
       // only while the same asset remains the current Story intent.
@@ -3387,6 +3388,8 @@ export function LivingAtlasApp({
       // If no live Route Point aperture can be measured, close directly into
       // the semantic context instead of morphing its media into a Journey card.
       source: returnRoutePointId && !observationTarget ? null : returnSource,
+      coverFlight: !isMobileV2 && !returnRoutePointId && returnSource?.dataset.sharedMediaId
+        ? { assetId: returnSource.dataset.sharedMediaId, direction: "return" } : undefined,
       name: observationTarget && journeyId && returnRoutePointId
         ? `place-media-${journeyId}-${returnRoutePointId}-return`
         : `journey-cover-${journeyId ?? "story"}`,
@@ -4221,7 +4224,7 @@ export function LivingAtlasApp({
                 reduceMotion={reduceMotion}
                 readMedia={readMedia}
               />
-              {!journeyCover(activeJourney) && activeJourney.routePoints.length > 1 && !globeFocusMode ? (
+              {!journeyCover(activeJourney) && activeJourney.routePoints.length > 0 && !globeFocusMode ? (
                 <JourneyTrace key={`trace-${activeJourney.id}`} journey={activeJourney} className="living-atlas__route-portrait" />
               ) : null}
               <div id="atlas-journey-summary" className="living-atlas__active-meta">

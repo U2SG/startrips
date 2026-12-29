@@ -147,6 +147,19 @@ describe("particle earth material", () => {
     } finally { material.dispose(); }
   });
 
+  it("shares the land program without fading base points or sharing regional progress", () => {
+    const options = { color: 0xffffff, opacity: 1, size: 8, terrainRelief: true, visitedImprint: true };
+    const globe = createParticleEarthMaterial(options);
+    const detail = createParticleEarthMaterial({ ...options, spatialLod: true });
+    try {
+      expect(globe.vertexShader).toBe(detail.vertexShader);
+      expect(globe.fragmentShader).toBe(detail.fragmentShader);
+      expect(globe.defaultAttributeValues).toMatchObject({ lodThreshold: [0] });
+      expect(globe.uniforms.uLodProgress.value).toBe(1);
+      expect(detail.uniforms.uLodProgress.value).toBe(0);
+    } finally { globe.dispose(); detail.dispose(); }
+  });
+
   it("applies the same pixel contract to a newly arrived spatial LOD material", () => {
     const material = createMaterial(true);
     try {
