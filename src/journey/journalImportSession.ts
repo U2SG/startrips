@@ -1,9 +1,10 @@
-import { JournalImportConnectionError, JournalImportRejectedError, type JournalImportClient, type JournalImportInput, type JournalImportProgress, type JournalImportSubmission } from "./journalImportApi";
+import { JournalImportConnectionError, JournalImportRejectedError, type JournalImportClient, type JournalImportInput, type JournalImportProgress, type JournalImportReceipt, type JournalImportSubmission } from "./journalImportApi";
 import type { DailyJournal } from "./dailyJournal";
 
 export type JournalImportState = {
   status: "submitting" | "observing" | "stopping" | "paused" | "completed" | "cancelled" | "failed";
   progress?: JournalImportProgress;
+  receipt?: JournalImportReceipt;
   message?: string;
   stopping?: boolean;
 };
@@ -49,7 +50,7 @@ export function createJournalImportSession(client: JournalImportClient, input: J
         if (outcome.status === "completed") {
           // Publishing complete does not write. The host still requires confirmation.
           const accepted = callbacks.onPreview(outcome.draft);
-          publish(accepted === false ? { status: "failed", message: "识别已完成，但预览未能载入；请查看手记更新提示，原文已保留。" } : { status: "completed" });
+          publish(accepted === false ? { status: "failed", message: "识别已完成，但预览未能载入；请查看手记更新提示，原文已保留。" } : { status: "completed", receipt: outcome.receipt });
         } else if (outcome.status === "failed") publish({ status: "failed", message: outcome.message });
         else publish({ status: "cancelled" });
       } catch (error) {

@@ -91,3 +91,46 @@
 
 .daily-journal__saved-actions:empty { display: none; }
 .daily-journal__saved-actions > button, .daily-journal__saved-actions > section > button:first-child { min-height: 44px; }
+
+.daily-journal__review-summary, .daily-journal__assistant h2, .daily-journal__review-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.daily-journal__review-summary {
+  padding-bottom: 16px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--startrips-line);
+}
+.daily-journal__review-summary p, .daily-journal__assistant h2 small {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--startrips-muted);
+  margin: 4px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.daily-journal__assistant { max-width: 68ch; margin: 24px auto; }
+.daily-journal__assistant h2 { margin: 0; scroll-margin-top: 24px; }
+.daily-journal__assistant blockquote {
+  white-space: pre-wrap;
+  border-left: 2px solid var(--startrips-starlight);
+  padding-left: 16px;
+  margin: 16px 0;
+}
+.daily-journal__questions { padding-left: 20px; color: var(--startrips-starlight); }
+.daily-journal__assistant fieldset { margin: 0; }
+.daily-journal__line-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr)); gap: 8px; }
+.daily-journal__line-fields label { margin: 0; min-width: 0; }
+.daily-journal__assistant :is(input:not([type=checkbox]), select) { width: 100%; box-sizing: border-box; min-width: 0; min-height: 44px; }
+.daily-journal__assistant .daily-journal__resolved { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.daily-journal__resolved input { accent-color: var(--startrips-starlight); width: 18px; height: 18px; }
+.daily-journal__proposal { padding: 16px; margin: 8px 0 16px; background: var(--story-control-fill); }
+.daily-journal__review-actions { justify-content: start; border-top: 1px solid var(--startrips-line); padding-top: 16px; }
+.daily-journal__review-actions button, .daily-journal__review-summary button { margin: 0; min-height: 44px; }
+.daily-journal__review-actions button:first-child, .daily-journal__review-summary button {
+  color: var(--startrips-space);
+  background: var(--startrips-starlight);
+  border-color: var(--startrips-starlight);
+}

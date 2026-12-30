@@ -49,8 +49,13 @@ dailyJournalRoutes.post("/:id/journal/suggest", async (c) => {
   if (!uuid.test(c.req.param("id")) || !await readDailyJournal(c.req.param("id"), atlas.id)) return c.json({ error: "JOURNEY_NOT_FOUND" }, 404);
   const body = await readJsonObject(() => c.req.json());
   const chapters = body && parseJournalChapters(body.chapters);
+  const instruction = body?.instruction;
+  if (instruction !== undefined && (typeof instruction !== "string" || !instruction.trim() || instruction.length > 300
+    || chapters?.length !== 1 || chapters[0].events.length !== 1)) {
+    return c.json({ error: "INVALID_JOURNAL_INSTRUCTION", message: "请只选一章中的一条记录，并填写 1 至 300 字的润色要求。" }, 400);
+  }
   if (!chapters) return c.json({ error: "INVALID_JOURNAL" }, 400);
-  const suggestions = await suggestJournalReading(chapters, { ...configuredJournalModel(), signal: c.req.raw.signal });
+  const suggestions = await suggestJournalReading(chapters, { ...configuredJournalModel(), signal: c.req.raw.signal }, instruction?.trim());
   return c.json({ suggestions });
 });
 

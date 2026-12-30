@@ -1,10 +1,11 @@
+import { reviewQuestions } from "./journalReview";
 import type { JournalChapter, JournalEvent, JournalSuggestion } from "./dailyJournal";
 
 export function journalChapterQuestions(chapter: JournalChapter) {
   const questions = new Map<string, number[]>();
   chapter.events.forEach((event, index) => {
     const suggestion = chapter.suggestions.find(suggestion => suggestion.eventId === event.id);
-    for (const question of new Set(suggestion?.questions.map(question => question.trim()).filter(Boolean) ?? [])) {
+    for (const question of reviewQuestions(suggestion?.questions)) {
       questions.set(question, [...questions.get(question) ?? [], index + 1]);
     }
   });

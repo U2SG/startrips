@@ -43,6 +43,8 @@ export function JournalImportProgress({ state, onStop, onResume }: {
         <strong>{label}</strong>
         {segments ? <span className="daily-journal__import-count">{segments.done}/{segments.total}</span> : null}
         {detail ? <p>{detail}</p> : null}
+        {state.status === "completed" && state.receipt ? <p>已处理 {state.receipt.segments} 段原文{state.receipt.degradedLines
+          ? `，其中 ${state.receipt.degradedLines} 行未通过识别校验，已按原文保留` : ""}。</p> : null}
         {paused && !state.stopping ? <p>后台任务可能仍在处理。继续接收会连接同一个任务，不会重新生成。</p> : null}
       </div>
       <div className="daily-journal__import-actions">

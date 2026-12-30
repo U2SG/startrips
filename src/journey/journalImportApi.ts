@@ -8,8 +8,9 @@ export type JournalImportInput = { journeyId: string; atlasId: string; sentence:
 export type JournalImportSubmission = JournalImportInput & { requestId: string; provider: { baseUrl: string; model: string } };
 /** segments/segmentsDone count server-side source segments; absent from older snapshots. */
 export type JournalImportProgress = { phase: "queued" | "connecting" | "receiving" | "validating"; characters: number; chunks: number; segments?: number; segmentsDone?: number };
+export type JournalImportReceipt = { segments: number; degradedLines: number };
 export type JournalImportOutcome =
-  | { status: "completed"; draft: DailyJournal }
+  | { status: "completed"; draft: DailyJournal; receipt?: JournalImportReceipt }
   | { status: "cancelled" }
   | { status: "failed"; message: string };
 export type JournalImportClient = {
@@ -54,7 +55,9 @@ export function readJournalImportSnapshot(value: unknown, jobId: string, input: 
     const chapters = parseJournalChapters(plan.after.chapters);
     if (!chapters || !parseJournalChapters(plan.before.chapters) || !Array.isArray(plan.importedChapterIds)
       || plan.importedChapterIds.some(id => typeof id !== "string" || !chapters.some(c => c.id === id))) throw new JournalImportProtocolError();
-    return { status: "completed", draft: { revision: plan.before.revision, chapters } };
+    const receipt = counter(value.segments) && value.segments > 0 && value.segmentsDone === value.segments && counter(value.degradedLines)
+      ? { segments: value.segments, degradedLines: value.degradedLines } : undefined;
+    return { status: "completed", draft: { revision: plan.before.revision, chapters }, ...(receipt ? { receipt } : {}) };
   }
   if (value.status === "cancelled") return { status: "cancelled" };
   if (value.status === "failed" || value.status === "interrupted") return { status: "failed", message: failedMessage(value.error) };

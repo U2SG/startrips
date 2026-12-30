@@ -10831,6 +10831,21 @@ body:has(.journey-share) .account-dock {
   margin-left: auto;
 }
 
+.command-bar__feedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--atlas-muted);
+  font: 400 12px/1.55 var(--archive-sans);
+}
+
+.command-bar__feedback button {
+  min-height: 44px;
+  background: transparent;
+}
+
 .command-bar__failure {
   margin: 0;
   color: var(--archive-ink);

@@ -12,7 +12,8 @@ import {
   MAX_COMMAND_TEXT_LENGTH,
   type CommandSurfaceContext,
 } from "./commandBarModel";
-import { routeCommand, type CommandIntent } from "./journeyApi";
+import { CommandFeedback, commandSummary, feedbackText, type CommandSession } from "./CommandFeedback";
+import { JourneyApiError, routeCommand, type CommandIntent, type CommandRouteAnswer } from "./journeyApi";
 import { ProposalCard, type ProposalCardModel, type ProposalCardProps } from "./ProposalCard";
 import { useNestedModalFocus } from "./useModalFocus";
 
@@ -32,7 +33,7 @@ export type CommandBarProps = Omit<ProposalCardProps, "card" | "onRevise" | "onD
   onClose: () => void;
 };
 
-type Pending = { sequence: number; startedAt: number };
+type Pending = { sessionId: string; startedAt: number; sentence: string; offered: CommandIntent[] };
 
 /**
  * The one-sentence entry. It is a nested focus layer (`data-focus-trap-exempt`)
@@ -57,7 +58,7 @@ export function CommandBar({
   const [elapsed, setElapsed] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
   const [card, setCard] = useState<ProposalCardModel | null>(null);
-  const [cardKey, setCardKey] = useState(0);
+  const [session, setSession] = useState<CommandSession | null>(null);
   const sequenceRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const submittedRef = useRef("");
@@ -78,7 +79,19 @@ export function CommandBar({
     return () => window.clearInterval(timer);
   }, [pending]);
 
+  function record(turn: Pending, outcome: CommandSession["outcome"], summary: string, answer?: CommandRouteAnswer, error?: unknown) {
+    setSession({
+      sessionId: turn.sessionId, surface: context.surface, offered: turn.offered, text: feedbackText(turn.sentence, 500),
+      outcome, summary: feedbackText(summary, 2000), intent: answer?.intent ?? null,
+      model: answer?.model ? feedbackText(answer.model, 128) : null,
+      errorCode: error instanceof JourneyApiError && /^[A-Z0-9_]{1,80}$/.test(error.code) ? error.code : null,
+      elapsedMs: Math.min(86_400_000, Math.round(performance.now() - turn.startedAt)),
+    });
+  }
+
   function stop(message: string | null) {
+    if (message && pendingRef.current) record(pendingRef.current, "stopped", message);
+    else setSession(null);
     sequenceRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
@@ -92,6 +105,7 @@ export function CommandBar({
   function dismissCard() {
     if (cardWorkingRef.current) return;
     setCard(null);
+    setSession(null);
     inputRef.current?.focus({ preventScroll: true });
   }
 
@@ -137,8 +151,9 @@ export function CommandBar({
     });
     stop(null);
     setCard(null);
+    const turn = { sessionId: crypto.randomUUID(), startedAt: performance.now(), sentence, offered };
     if (offered.length === 0) {
-      showCard(context.surface === "story"
+      showCard(turn, context.surface === "story"
         ? { kind: "note", text: COMMAND_BAR_STORY_NOTHING_HERE, manual: commandBarManualEntry("assign-photos") }
         : { kind: "note", text: COMMAND_BAR_NOTHING_HERE, manual: commandBarManualEntry(null) });
       return;
@@ -147,7 +162,7 @@ export function CommandBar({
     const controller = new AbortController();
     abortRef.current = controller;
     submittedRef.current = sentence;
-    setPending({ sequence, startedAt: performance.now() });
+    setPending(turn);
     try {
       const answer = await routeCommand(sentence, {
         surface: context.surface,
@@ -158,12 +173,12 @@ export function CommandBar({
         ...(offered.includes("assign-photos") && story ? { selectionCount: story.selectionCount } : {}),
       }, controller.signal);
       if (sequence !== sequenceRef.current) return;
-      showCard(commandCardFromAnswer(answer, {
+      showCard(turn, commandCardFromAnswer(answer, {
         journeys: cardProps.journeys,
         composerPoints,
         story,
         preview: (order) => cardProps.composerBridge.current?.preview(composerPoints, order) ?? null,
-      }));
+      }), answer);
     } catch (error) {
       if (sequence !== sequenceRef.current) return;
       if (controller.signal.aborted) {
@@ -172,6 +187,7 @@ export function CommandBar({
       }
       const result = commandBarFailure(error);
       setFailure(result.text);
+      record(turn, "failed", result.text, undefined, error);
       if (result.refetchCapabilities) onCapabilitiesStale();
     } finally {
       if (sequence === sequenceRef.current) {
@@ -181,9 +197,9 @@ export function CommandBar({
     }
   }
 
-  function showCard(next: ProposalCardModel) {
+  function showCard(turn: Pending, next: ProposalCardModel, answer?: CommandRouteAnswer) {
+    record(turn, next.kind === "note" ? "note" : "proposal", commandSummary(next, cardProps.journeys), answer);
     setCard(next);
-    setCardKey((key) => key + 1);
   }
 
   const stage = pending ? commandBarLatencyStage(elapsed) : "quiet";
@@ -236,11 +252,12 @@ export function CommandBar({
 
       {card ? (
         <ProposalCard
-          key={cardKey}
+          key={`proposal-${session?.sessionId}`}
           card={card}
           {...cardProps}
           onRevise={() => {
             setCard(null);
+            setSession(null);
             inputRef.current?.focus({ preventScroll: true });
             inputRef.current?.select();
           }}
@@ -248,6 +265,7 @@ export function CommandBar({
           onWorkingChange={(working) => { cardWorkingRef.current = working; }}
         />
       ) : null}
+      {session ? <CommandFeedback key={`feedback-${session.sessionId}`} session={session} /> : null}
     </div>
   );
 }
