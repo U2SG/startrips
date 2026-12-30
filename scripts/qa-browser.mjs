@@ -79,7 +79,16 @@ async function installHarnessRoutes(context) {
       await route.fulfill({ json: { reads } });
     } catch (error) {
       // Some scenarios deliberately close the page with prefetch in flight.
-      if (error.name !== "TargetClosedError" && !request.frame().page().isClosed()) throw error;
+      if (error.name === "TargetClosedError" || request.frame().page().isClosed()) return;
+      // Story handoff also navigates the same page to a different Journey.
+      // Its old document can disappear while the mock per-asset reads await
+      // their fixtures. Cancel that batch instead of replaying it in a new
+      // document or fabricating successful reads.
+      if (error.message?.startsWith("frame.evaluate: Execution context was destroyed")) {
+        await route.abort("aborted");
+        return;
+      }
+      throw error;
     }
   });
   return context;

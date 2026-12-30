@@ -585,12 +585,8 @@ body[data-account-menu="open"] .living-atlas[data-mobile-v2="off"] .detailed-ear
   }
 }
 
-/* ML-11 Ambience: a soft aurora field behind the transparent particle
-   globe. Blobs are GPU-composited transforms, never layout.
-   The softness is an eased `closest-side` radial falloff rather than a
-   `filter: blur()`: a 90px blur on three ~46vmax promoted layers was
-   re-rasterised during the drift next to the WebGL loop. Every layer reaches
-   transparent inside its own box, so no box edge or clip shows as a seam. */
+/* Keep the existing radial light behind the moving globe. This background
+   needs no independent animation or promoted layers. */
 .living-atlas-ambience {
   position: absolute;
   z-index: var(--z-content-0);
@@ -626,7 +622,6 @@ body[data-account-menu="open"] .living-atlas[data-mobile-v2="off"] .detailed-ear
       rgba(98, 86, 239, 0.03) 78%,
       transparent 100%
     );
-  animation: ambienceDriftA 26s ease-in-out infinite alternate;
 }
 
 .living-atlas-ambience__blob-b {
@@ -649,7 +644,6 @@ body[data-account-menu="open"] .living-atlas[data-mobile-v2="off"] .detailed-ear
       rgba(116, 231, 208, 0.03) 78%,
       transparent 100%
     );
-  animation: ambienceDriftB 32s ease-in-out infinite alternate;
 }
 
 .living-atlas-ambience__blob-c {
@@ -674,25 +668,6 @@ body[data-account-menu="open"] .living-atlas[data-mobile-v2="off"] .detailed-ear
       rgba(232, 168, 124, 0.01) 78%,
       transparent 100%
     );
-  animation: ambienceDriftC 22s ease-in-out infinite alternate;
-}
-
-/* Once the opaque detail map owns the view the field is fully covered, so the
-   drift pauses in place (no snap back to the first frame on return). */
-.living-atlas-globe[data-earth-dive="detail"] .living-atlas-ambience__blob {
-  animation-play-state: paused;
-}
-
-@keyframes ambienceDriftA {
-  to { transform: translate3d(9vmax, 5vmax, 0) scale(1.12); }
-}
-
-@keyframes ambienceDriftB {
-  to { transform: translate3d(-7vmax, -6vmax, 0) scale(1.08); }
-}
-
-@keyframes ambienceDriftC {
-  to { transform: translate3d(5vmax, -4vmax, 0) scale(0.9); }
 }
 
 /* A secondary pill. Its geometry stays on one class so the compact rules can
@@ -6004,9 +5979,13 @@ body:has(.journey-composer-backdrop.is-globe-picking) .mobile-v2__account-trigge
 }
 
 .particle-earth-city {
-  fill: #7d948e;
-  font: 400 8px/1 ui-sans-serif, system-ui, sans-serif;
-  letter-spacing: 0.08em;
+  fill: #adc7c1;
+  paint-order: stroke fill;
+  stroke: #031010ed;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  font: 500 11px/1 ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0.04em;
   pointer-events: auto;
   /* City text delegates pointer/pinch/wheel into the renderer. The browser
      chooses native touch handling from the original SVG hit target, before
@@ -6051,10 +6030,6 @@ body:has(.journey-composer-backdrop.is-globe-picking) .mobile-v2__account-trigge
     filter: none;
   }
 
-
-  .living-atlas-ambience__blob {
-    animation: none;
-  }
 
   ::view-transition-old(journey-card),
   ::view-transition-new(journey-card) {

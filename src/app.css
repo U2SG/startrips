@@ -451,13 +451,14 @@ button {
 }
 
 .particle-earth-route__label text {
-  fill: #dceae6;
-  stroke: rgba(2, 7, 6, 0.9);
-  stroke-width: 3;
+  fill: #f6f2df;
+  stroke: #020b0bed;
+  stroke-width: 3.5;
+  stroke-linejoin: round;
   paint-order: stroke fill;
   font-family: var(--archive-sans, Arial, sans-serif);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.08em;
 }
 

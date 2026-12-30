@@ -212,7 +212,8 @@
   .living-atlas .living-atlas__active:not(.has-playback-menu) {
     --card-top: clamp(98px, calc(50svh - 368px), 20svh);
     --gutter: clamp(16px, 1.6vw, 26px);
-    width: clamp(284px, 28vw, 422px);
+    --cover-radius: clamp(142px, 14vw, 211px);
+    width: calc(2 * var(--cover-radius));
     height: min(79svh, 760px);
     padding: 0;
     background: none;
@@ -259,10 +260,16 @@
     min-height: 96px;
     margin: 0 calc(-1 * var(--gutter)) -62px;
     border: 0;
-    border-radius: 50% 50% 0 0 / min(46%, 210px) min(46%, 210px) 0 0;
-    mask-image: radial-gradient(ellipse 59% 84% at 52% 36%, black 59%, transparent 96%),
-      linear-gradient(black 38%, transparent 96%);
-    mask-composite: intersect;
+    /* Title wrapping changes the available height. Keep the crown circular. */
+    border-radius: var(--cover-radius) var(--cover-radius) 0 0;
+    --cover-fade-end: calc(100% - 36px);
+    background: linear-gradient(#030d0e var(--cover-fade-end), transparent);
+  }
+
+  /* Fade the pixels onto the opaque backing before the backing itself fades.
+     This keeps globe labels out of both the photo and the overlaid date. */
+  .living-atlas__active:not(.has-playback-menu) .living-atlas__active-media > :is(img, video) {
+    mask-image: linear-gradient(black 44%, transparent var(--cover-fade-end));
   }
 
   .living-atlas__active:not(.has-playback-menu) .living-atlas__route-portrait {
