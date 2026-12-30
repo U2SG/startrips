@@ -252,7 +252,7 @@ export function CommandBar({
 
       {card ? (
         <ProposalCard
-          key={session?.sessionId}
+          key={`proposal-${session?.sessionId}`}
           card={card}
           {...cardProps}
           onRevise={() => {
@@ -265,7 +265,7 @@ export function CommandBar({
           onWorkingChange={(working) => { cardWorkingRef.current = working; }}
         />
       ) : null}
-      {session ? <CommandFeedback key={session.sessionId} session={session} /> : null}
+      {session ? <CommandFeedback key={`feedback-${session.sessionId}`} session={session} /> : null}
     </div>
   );
 }
