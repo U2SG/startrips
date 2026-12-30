@@ -119,7 +119,9 @@ export function routePointAnchor(
  * reads one sample shape for both.
  */
 export type RouteArcSamples = {
-  /** Unit direction per vertex; two vertices (6 floats) per drawn segment. */
+  /** Journey arcs use independent pairs. One GPS segment stores consecutive fixes. */
+  topology?: "pairs" | "line-strip";
+  /** Unit direction per vertex (three floats). */
   directions: Float32Array;
   /** Lift per vertex as a fraction of the anchor radius. */
   lifts: Float32Array;

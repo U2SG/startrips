@@ -172,6 +172,32 @@ describe("ParticleEarthScene contracts", () => {
     });
   });
 
+  it("draws every GPS fix once in order and restarts after each server gap", () => {
+    const [odd, even] = buildRecordedTrackOverviewSamples([
+      { id: "outbound", points: [-90, -60, -30].map(lon => ({ lat: 0, lon })) },
+      { id: "return", points: [60, 30, 0, -30].map(lat => ({ lat, lon: 0 })) },
+    ]);
+    const project = vi.fn((x: number, y: number, _z: number, target: { x: number; y: number }) => {
+      target.x = x;
+      target.y = y;
+      return true;
+    });
+    const world = { radius: 10, liftScale: 0 };
+    const outbound = buildProjectedRoutePath(odd.levels[0].samples, project, world);
+    const samples = even.levels[0].samples;
+    const returning = buildProjectedRoutePath(samples, project, world);
+    expect(outbound.d).toBe("M0.0 0.0L5.0 0.0L8.7 0.0");
+    expect(returning.d).toBe("M5.0 8.7L8.7 5.0L10.0 0.0L8.7 -5.0");
+    expect(project).toHaveBeenCalledTimes(7);
+    // Rewinding an even-length recording to an odd prefix must keep its last
+    // known fix and discard the next one, without joining the two recordings.
+    expect(buildProjectedRoutePath(samples, project, world, undefined, 3).d)
+      .toBe("M5.0 8.7L8.7 5.0L10.0 0.0");
+    expect(buildProjectedRoutePath(samples, project, world, undefined, 1).d).toBe("");
+    expect(buildProjectedRoutePath(samples, project, world, undefined, 0).d).toBe("");
+    expect(buildProjectedRoutePath(samples, project, world).d).toBe(returning.d);
+  });
+
   it("keeps LOD error bounds truthful when a tight point budget needs extra simplification", () => {
     const dense = Array.from({ length: 300 }, (_, index) => ({
       lat: 20 + index * 0.001,
