@@ -1,6 +1,6 @@
 import { JournalPlaceMedia } from "./JournalPlaceMedia";
 import { journalMediaGroups, firstJournalPlaceMediaEvents } from "./journalMedia";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAtlasView } from "./atlasView";
 import { useModalFocus } from "./useModalFocus";
 import { adoptJournalSuggestions, latestJournalImport, mergeJournalSuggestions, type DailyJournal, type JournalChapter, type JournalEvent, type JournalStatus } from "./dailyJournal";
@@ -17,7 +17,8 @@ import type { JournalImportSession } from "./journalImportSession";
 import { JournalReadingView } from "./JournalReadingView";
 import { JournalChapterReview, hasJournalReadingSuggestion } from "./JournalChapterReview";
 
-const statusLabels: Record<JournalStatus, string> = { actual: "实际", planned: "计划", cancelled: "取消", uncertain: "待确认" };
+import { JournalAssistant, journalStatusLabels as statusLabels } from "./JournalAssistant";
+import { journalReviewQueue } from "./journalReview";
 
 function JournalMedia({ assets }: { assets: JourneyMediaAsset[] }) {
   const { readMedia } = useAtlasView();
@@ -50,6 +51,9 @@ export function DailyJournalPanel({ journey, client, onClose, onJourneyChanged, 
   // null: no undo pending; 0: plain confirmation; n: n imported chapters were edited since.
   const [confirmUndo, setConfirmUndo] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
+  const [review, setReview] = useState<{ ids: string[]; index: number } | null>(null);
+  const reviewTrigger = useRef<string | null>(null);
+  const toolbar = useRef<HTMLDivElement | null>(null);
   const requests = useRef(createJournalRequestSlot());
   const importControl = useRef<JournalImportSession | null>(null);
   const requestClose = () => { if (busy === "保存") return; if (draft || source) setConfirmClose(true); else onClose(); };
@@ -57,7 +61,7 @@ export function DailyJournalPanel({ journey, client, onClose, onJourneyChanged, 
   useEffect(() => {
     const slot = requests.current;
     const request = slot.begin()!;
-    setSaved(null); setDraft(null); setHotels(null); setSource("");
+    setReview(null); setFromImport(false); setSaved(null); setDraft(null); setHotels(null); setSource("");
     setError(""); setNotice(""); setConfirmClose(false); setConfirmUndo(null); setEditing(false); setBusy("读取");
     client.read(journey.id, request.signal).then((journal) => {
       if (request.current()) setSaved(journal);
@@ -129,6 +133,26 @@ export function DailyJournalPanel({ journey, client, onClose, onJourneyChanged, 
       setConfirmUndo(null); setHotels(null); setSaved(result.journal); onJournalChanged?.(result.journal); onJourneyChanged?.(result.journey); setNotice("已撤销这次导入。");
     });
   }
+  const queue = useMemo(() => journalReviewQueue(draft?.chapters ?? []), [draft]);
+  const item = review && queue.items.find(row => row.event.id === review.ids[review.index]);
+  const added = fromImport && draft ? draft.chapters.filter(c => !saved?.chapters.some(old => old.id === c.id)) : [];
+  useLayoutEffect(() => {
+    if (review || !reviewTrigger.current) return;
+    const target = root.current?.querySelector<HTMLButtonElement>('[data-review-id="' + CSS.escape(reviewTrigger.current) + '"]') ?? toolbar.current;
+    target?.focus();
+    reviewTrigger.current = null;
+  }, [review, root]);
+  function startReview(ids: string[], trigger = "queue") {
+    reviewTrigger.current = trigger;
+    setNotice(""); setError("");
+    setReview({ ids, index: 0 });
+  }
+  function nextReview(chapter?: JournalChapter) {
+    if (!review) return;
+    if (chapter) updateChapter(chapter.id, () => chapter);
+    const index = review.index + 1;
+    setReview(index < review.ids.length ? { ...review, index } : null);
+  }
   const ordered = draft?.chapters.map((c, index) => ({ c, index })).sort((a, b) => a.c.date.localeCompare(b.c.date) || a.index - b.index) ?? [];
   const visual = journey.media.filter((m) => /^(image|video)\//.test(m.mimeType));
   const firstPlaceMedia = firstJournalPlaceMediaEvents(ordered.flatMap(({ c }) => c.events), visual);
@@ -176,20 +200,30 @@ export function DailyJournalPanel({ journey, client, onClose, onJourneyChanged, 
           </> : null}
         </section> : null}
       </div>
-      {draft ? <div className="daily-journal__toolbar">
+      {review && item ? <JournalAssistant key={item.event.id} item={item} position={review.index + 1}
+        total={review.ids.length} journey={journey} client={client} onNext={nextReview} onExit={() => setReview(null)} /> : null}
+      {draft && !item ? <div className="daily-journal__toolbar" ref={toolbar} tabIndex={-1}>
+        <div className="daily-journal__review-summary">
+          <div>
+            <strong>旅程助手</strong>
+            {fromImport ? <p>{added.length ? `本次新增 ${added.length} 章 · ${added.reduce((count, c) => count + c.events.length, 0)} 条记录` : "本次预览没有新增章节"}</p> : null}
+            <p role="status">整篇共 {queue.items.length} 条记录 · {queue.pending.length ? `${queue.pending.length} 条待核对` : "没有待核对的记录"}</p>
+          </div>
+          {queue.pending.length ? <button disabled={!!busy} data-review-id="queue" onClick={() => startReview(queue.pending.map(row => row.event.id))}>逐条核对</button> : null}
+        </div>
         <strong>未保存预览</strong>
         <button disabled={!!busy} aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? "返回阅读" : "编辑预览"}</button>
         {fromImport && draft.chapters.some(chapter => chapter.events.length > 0) ? (
           <button disabled={!!busy} onClick={() => void regenerateReading(draft)}>用 AI 重写正文</button>
         ) : null}
         <button disabled={!!busy} onClick={() => run("保存", async (signal) => {
-          const imported = fromImport ? draft.chapters.filter(c => !saved.chapters.some(old => old.id === c.id)).map(c => c.id) : undefined;
+          const imported = fromImport ? added.map(c => c.id) : undefined;
           const result = await client.save(journey.id, draft, signal, imported);
           if (!signal.aborted) { setSaved(result); onJournalChanged?.(result); setDraft(null); setEditing(false); setSource(""); setNotice("手记已保存。"); setFromImport(false); }
         })}>确认保存</button>
         <button disabled={busy === "保存"} onClick={cancelDraft}>取消预览</button>
       </div> : null}
-      {draft && editing ? <>
+      {item ? null : draft && editing ? <>
       <nav aria-label="手记日期目录">{ordered.map(({ c }) => <a key={c.id} href={`#journal-${c.id}`}>{c.date} {c.title}</a>)}</nav>
       {ordered.map(({ c }) => <article key={c.id} id={`journal-${c.id}`}>
         <h2>{c.date} {c.title}</h2>
@@ -202,6 +236,7 @@ export function DailyJournalPanel({ journey, client, onClose, onJourneyChanged, 
           const eventMedia = journalMediaGroups(event, visual);
           return <section key={event.id} className="daily-journal__event" aria-label={`事件 ${index + 1}`}>
             <p className="daily-journal__metadata">{statusLabels[event.status]}{event.localDate ? ` · ${event.localDate}` : ""}{event.localTime ? ` · ${event.localTime} ${event.timeContext}` : ""}</p>
+            <button disabled={!!busy} data-review-id={`event-${event.id}`} onClick={() => startReview([event.id], `event-${event.id}`)}>请助手修改这条</button>
             {draft ? <fieldset disabled={!!busy}>
               <label>阅读正文<textarea aria-label="阅读正文" value={event.text} maxLength={200000} onChange={(e) => updateEvent(c.id, event.id, { text: e.target.value })} /></label>
               <label>事件状态<select aria-label="事件状态" value={event.status} onChange={(e) => updateEvent(c.id, event.id, { status: e.target.value as JournalStatus, routePointId: null })}>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>

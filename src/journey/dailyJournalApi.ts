@@ -11,7 +11,7 @@ export type DailyJournalClient = {
   /** "edited" names how many of the import's chapters changed since; repeat with confirmEdited to drop them too. */
   undoImport?: (id: string, batchId: string, baseRevision: number, confirmEdited: boolean, signal: AbortSignal) => Promise<
     { status: "undone"; journal: DailyJournal; journey: Journey } | { status: "edited"; edited: number }>;
-  suggest: (id: string, chapters: JournalChapter[], signal: AbortSignal) => Promise<JournalSuggestion[]>;
+  suggest: (id: string, chapters: JournalChapter[], signal: AbortSignal, instruction?: string) => Promise<JournalSuggestion[]>;
 };
 async function request(id: string, suffix: string, method: string, body: unknown, signal: AbortSignal) {
   const response = await fetch(`/api/journeys/${encodeURIComponent(id)}/journal${suffix}`, {
@@ -37,5 +37,5 @@ export const dailyJournalClient: DailyJournalClient = {
     const result = await request(id, `/imports/${encodeURIComponent(batchId)}/undo`, "POST", { baseRevision, confirmEdited }, signal);
     return result.error === "JOURNAL_IMPORT_EDITED" ? { status: "edited", edited: result.edited } : { status: "undone", journal: result.journal, journey: result.journey };
   },
-  suggest: async (id, chapters, signal) => (await request(id, "/suggest", "POST", { chapters }, signal)).suggestions,
+  suggest: async (id, chapters, signal, instruction) => (await request(id, "/suggest", "POST", { chapters, instruction }, signal)).suggestions,
 };

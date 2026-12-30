@@ -52,6 +52,12 @@ describe("journal streaming transport", () => {
     expect(fetcher).toHaveBeenCalledOnce();
   });
 
+  it("only reports verified segment counts from a completed snapshot", () => {
+    const snapshot = { ...complete(), segments: 4, segmentsDone: 4, degradedLines: 3 };
+    expect(readJournalImportSnapshot(snapshot, jobId, input)).toMatchObject({ receipt: { segments: 4, degradedLines: 3 } });
+    expect(readJournalImportSnapshot({ ...snapshot, segmentsDone: 2 }, jobId, input)).not.toHaveProperty("receipt");
+  });
+
   it("reconnects the same job after an observation window, including beyond 65 seconds", async () => {
     vi.useFakeTimers();
     let close!: () => void;
