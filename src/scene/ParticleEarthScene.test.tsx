@@ -686,8 +686,8 @@ describe("ParticleEarthScene contracts", () => {
     expect(source).toContain("coastlineRefinementBuildGuard.setVisible(true);");
     expect(source).toMatch(/requestedCoastlineCacheKey = null;\s+coastlineRefinementState = "paused";/);
     expect(source).toContain('`${qualityAtRequest}:10m:${localCell.id}`');
-    expect(source).toContain("host.dataset.coastlineLocalChunkCache = String(coastlineLocalChunkCache.size)");
-    expect(source).toContain("host.dataset.coastlineLocalVertices = String(activeCoastlineLocalVertices)");
+    expect(source).toContain('setDebugValue("coastlineLocalChunkCache", String(coastlineLocalChunkCache.size))');
+    expect(source).toContain('setDebugValue("coastlineLocalVertices", String(activeCoastlineLocalVertices))');
   });
 
   it("allows full globe rotation", () => {
