@@ -157,17 +157,35 @@ describe("particle spatial LOD", () => {
     const first = guard.request("region-a");
     const second = guard.request("region-b");
     expect(guard.isCurrent(first)).toBe(false);
+    expect(first.signal.aborted).toBe(true);
     expect(guard.isCurrent(second)).toBe(true);
+    expect(second.signal.aborted).toBe(false);
 
     guard.setVisible(false);
     expect(guard.isCurrent(second)).toBe(false);
+    expect(second.signal.aborted).toBe(true);
     const hidden = guard.request("region-c");
     expect(guard.isCurrent(hidden)).toBe(false);
+    expect(hidden.signal.aborted).toBe(true);
 
     guard.setVisible(true);
     const visible = guard.request("region-c");
     expect(guard.isCurrent(visible)).toBe(true);
+    expect(visible.signal.aborted).toBe(false);
     guard.dispose();
     expect(guard.isCurrent(visible)).toBe(false);
+    expect(visible.signal.aborted).toBe(true);
+    expect(guard.request("region-d").signal.aborted).toBe(true);
+  });
+
+  it("aborts only the previous revision when retrying the same region", () => {
+    const guard = new ParticleRefinementBuildGuard();
+    const first = guard.request("region-a");
+    const retry = guard.request("region-a");
+    expect(first.signal.aborted).toBe(true);
+    expect(retry.signal.aborted).toBe(false);
+    guard.invalidate();
+    expect(retry.signal.aborted).toBe(true);
+    expect(guard.isCurrent(retry)).toBe(false);
   });
 });

@@ -119,6 +119,7 @@ export function resolveParticleRefinementRegion(
 export interface ParticleRefinementBuildTicket {
   key: string;
   revision: number;
+  signal: AbortSignal;
 }
 
 export class ParticleRefinementBuildGuard {
@@ -126,21 +127,28 @@ export class ParticleRefinementBuildGuard {
   private visible = true;
   private disposed = false;
   private desiredKey: string | null = null;
+  private controller: AbortController | null = null;
 
   request(key: string): ParticleRefinementBuildTicket {
+    this.invalidate();
+    const controller = new AbortController();
+    if (this.disposed || !this.visible) controller.abort();
+    else this.controller = controller;
     this.desiredKey = key;
-    return { key, revision: ++this.revision };
+    return { key, revision: this.revision, signal: controller.signal };
   }
 
   setVisible(visible: boolean) {
     if (this.visible === visible) return;
     this.visible = visible;
-    this.revision += 1;
+    this.invalidate();
   }
 
   invalidate() {
     this.revision += 1;
     this.desiredKey = null;
+    this.controller?.abort();
+    this.controller = null;
   }
 
   dispose() {
@@ -157,8 +165,8 @@ export class ParticleRefinementBuildGuard {
 }
 
 export interface RegionalLandSample {
-  positions: Float32Array;
-  lodThresholds: Float32Array;
+  positions: Float32Array<ArrayBuffer>;
+  lodThresholds: Float32Array<ArrayBuffer>;
 }
 
 interface RegionalLandSampleOptions {

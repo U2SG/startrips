@@ -31,7 +31,6 @@ import {
 } from "three";
 import { journeyExposureTransform } from "./journeyExposure";
 import { earthAssets, loadEarthAsset } from "./earthAssetLoader";
-import { isParticleLand } from "./earthLandData";
 import { GLOBE_MODE_CONFIG, type GlobeMode } from "./globeMode";
 import { getLightEffectPalette } from "../journey/lightEffects";
 import {
@@ -152,9 +151,7 @@ import {
 } from "./coastlineLocalLod";
 import {
   PARTICLE_REFINEMENT_CACHE_LIMIT,
-  PARTICLE_REFINEMENT_LAND_SOURCE,
   ParticleRefinementBuildGuard,
-  buildRegionalLandSample,
   resolveParticleRefinementLod,
   resolveParticleRefinementLodForFrame,
   resolveParticleRefinementRegion,
@@ -1685,10 +1682,6 @@ export function releaseFailedParticleRefinementRequest({
     : requestedCacheKey;
 }
 
-const loadParticleRefinementLandMask = createRetryableParticleResourceLoader(
-  () => loadEarthAsset({ kind: "mask", path: earthAssets.refinementMask }),
-);
-
 const binaryPositions = new Map<string, () => Promise<Float32Array | null>>();
 
 function loadEarthPositions(path: string) {
@@ -2757,7 +2750,6 @@ export function ParticleEarthScene({
         levels: readonly RecordedTrackOverviewLevel[];
         samples: RouteArcSamples;
       }>;
-      glowPath: SVGPathElement;
       corePath: SVGPathElement;
       leaderPath: SVGPathElement;
       fadeGradient: SVGLinearGradientElement;
@@ -3082,8 +3074,14 @@ export function ParticleEarthScene({
             "--journey-leg-temporal-progress",
             legProgress,
           );
-          if (journeyRevealing) leg.path.setAttribute("mask", `url(#${leg.reveal.mask.id})`);
-          else leg.path.removeAttribute("mask");
+          if (!journeyRevealing) {
+            leg.path.removeAttribute("mask");
+          } else if (!leg.path.hasAttribute("mask")) {
+            // A stationary camera may not project again when playback starts.
+            // Prime the mask from the visible leg before attaching it.
+            leg.reveal.path.setAttribute("d", leg.path.getAttribute("d") ?? "");
+            leg.path.setAttribute("mask", `url(#${leg.reveal.mask.id})`);
+          }
         }
       }
       syncRoutePresentations();
@@ -3364,7 +3362,6 @@ export function ParticleEarthScene({
           group,
           legs,
           recordedTracks,
-          glowPath,
           corePath,
           leaderPath,
           fadeGradient,
@@ -3531,6 +3528,7 @@ export function ParticleEarthScene({
     const rejectedPointerIds = new Set<number>();
     const cityLabelPool: Array<{
       element: SVGTextElement;
+      glyph: Text;
       position: SVGTransform;
       city: CityPoint | null;
     }> = [];
@@ -3542,10 +3540,14 @@ export function ParticleEarthScene({
           "http://www.w3.org/2000/svg",
           "text",
         ),
+        glyph: document.createTextNode(""),
         position: cityVectorLayer.createSVGTransform(),
         city: null as CityPoint | null,
       };
       entry.element.classList.add("particle-earth-city");
+      // Replacing children on every city change invalidates unrelated body:has()
+      // selectors. Keep the same text node for the lifetime of this pool slot.
+      entry.element.appendChild(entry.glyph);
       // A transform on <text> itself still invalidates glyph layout in Blink.
       // Move the group and leave the actual hit-tested text in local space.
       const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
@@ -3759,6 +3761,7 @@ export function ParticleEarthScene({
       let exposurePoint: ProjectedRoutePoint | undefined;
       let recordedTrackPixelsPerRadian: number | undefined;
       routeVectorEntries.forEach((entry) => {
+        const revealing = entry.group.hasAttribute("data-temporal-reveal");
         const stroke = { d: "", end: null };
         // #193: a leg's projected ends are kept so the rendered line can be
         // measured against the rendered marker below.
@@ -3774,7 +3777,7 @@ export function ParticleEarthScene({
           );
           if (leg.path.getAttribute("d") !== legPath.d) {
             leg.path.setAttribute("d", legPath.d);
-            leg.reveal?.path.setAttribute("d", legPath.d);
+            if (revealing) leg.reveal?.path.setAttribute("d", legPath.d);
           }
           if (legPath.start) {
             projectedLegEnds.push([leg.toPointIndex - 1, legPath.start]);
@@ -3782,7 +3785,8 @@ export function ParticleEarthScene({
           if (legPath.end) projectedLegEnds.push([leg.toPointIndex, legPath.end]);
         }
         if (entry.corePath.getAttribute("d") !== stroke.d) {
-          entry.glowPath.setAttribute("d", stroke.d);
+          // Both browse and temporal styles hide the whole-route glow.
+          // Only the core and the moving leader need the continuous geometry.
           entry.corePath.setAttribute("d", stroke.d);
           entry.leaderPath.setAttribute("d", stroke.d);
         }
@@ -4167,7 +4171,7 @@ export function ParticleEarthScene({
           if (entry.city !== city) {
             entry.element.dataset.cityLat = city.latitude.toFixed(4);
             entry.element.dataset.cityLon = city.longitude.toFixed(4);
-            entry.element.textContent = displayName;
+            if (entry.glyph.data !== displayName) entry.glyph.data = displayName;
             entry.city = city;
             entry.element.style.removeProperty("display");
           }
@@ -5203,10 +5207,6 @@ export function ParticleEarthScene({
       refinementBuildState = "ready";
     };
 
-    const yieldRefinementBuild = () => new Promise<void>((resolve) => {
-      window.setTimeout(resolve, 0);
-    });
-
     const requestRefinementRegion = (region: ParticleRefinementRegion) => {
       const qualityAtRequest = currentQuality;
       const particleCap = currentParticleLod.particleCap;
@@ -5243,42 +5243,25 @@ export function ParticleEarthScene({
 
       refinementBuildState = "building";
       void (async () => {
-        const source = await loadParticleRefinementLandMask();
-        const requestIsCurrent = refinementBuildGuard.isCurrent(ticket);
-        if (
-          !source
-          || currentQuality !== qualityAtRequest
-          || !requestIsCurrent
-        ) {
-          if (!source) {
-            requestedRefinementCacheKey = releaseFailedParticleRefinementRequest({
-              requestedCacheKey: requestedRefinementCacheKey,
-              failedCacheKey: cacheKey,
-              requestIsCurrent,
-            });
-          }
-          if (requestIsCurrent) {
-            refinementBuildState = source ? "cancelled" : "source-unavailable";
-          }
-          return;
-        }
-        const sample = await buildRegionalLandSample({
+        // Keep the mask and the rejection sampler in the existing asset worker.
+        // The scene remains the authority on whether a completed region can draw.
+        const sample = await loadEarthAsset({
+          kind: "land",
+          path: earthAssets.refinementMask,
           region,
           count: particleCap,
-          isLand: (lat, lon) => isParticleLand(
-            source,
-            PARTICLE_REFINEMENT_LAND_SOURCE.maskWidth,
-            PARTICLE_REFINEMENT_LAND_SOURCE.maskHeight,
-            lat,
-            lon,
-          ),
-          shouldContinue: () => (
-            currentQuality === qualityAtRequest
-            && refinementBuildGuard.isCurrent(ticket)
-          ),
-          yieldControl: yieldRefinementBuild,
-        });
-        if (!sample || !refinementBuildGuard.isCurrent(ticket)) return;
+        }, ticket.signal);
+        const requestIsCurrent = refinementBuildGuard.isCurrent(ticket);
+        if (!requestIsCurrent || currentQuality !== qualityAtRequest) return;
+        if (!sample) {
+          requestedRefinementCacheKey = releaseFailedParticleRefinementRequest({
+            requestedCacheKey: requestedRefinementCacheKey,
+            failedCacheKey: cacheKey,
+            requestIsCurrent,
+          });
+          refinementBuildState = "source-unavailable";
+          return;
+        }
         refinementCache.set(cacheKey, { region, particleCap, sample });
         applyRefinementSample(cacheKey, region, particleCap, sample);
       })();
@@ -5367,7 +5350,7 @@ export function ParticleEarthScene({
           path: earthAssets.coastlineRings,
           region: regional,
           quality: qualityAtRequest,
-        });
+        }, ticket.signal);
         if (!positions || !coastlineRefinementBuildGuard.isCurrent(ticket)) return null;
         coastlineRefinementCache.set(regionalCacheKey, positions);
         return { positions, cached: false };
