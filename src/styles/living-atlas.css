@@ -1048,8 +1048,14 @@ button.living-atlas-globe__pick {
   letter-spacing: 0.04em;
 }
 
+:is(.living-atlas__active-marker, .journey-timeline__stop, .globe-time-scrubber__cursor) {
+  --needle-highlight: #fff6de;
+}
+
 .living-atlas__active-marker {
   flex: none;
+  width: 34px;
+  height: 34px;
   transform: rotate(32deg);
   color: var(--journey-color);
 }
@@ -1512,122 +1518,135 @@ button.living-atlas-globe__pick {
 
 /* Timeline */
 
+.living-atlas:has(> .journey-timeline) .living-atlas__globe[aria-hidden="true"] {
+  opacity: 0.94;
+}
+
 .journey-timeline {
+  --year-width: clamp(80px, 7vw, 114px);
+  --stop-width: 54px;
+  --index-gutter: clamp(24px, 4vw, 72px);
+  --list-width: min(100%, clamp(624px, 53vw, 880px));
   position: absolute;
   z-index: var(--z-surface-35);
   inset: 66px 0 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  padding: clamp(26px, 4vw, 54px) 28px 26px;
-  background: rgba(1, 6, 7, 0.97);
-  animation: atlasViewIn 360ms var(--motion-ease-soft) both;
+  padding: clamp(14px, 4svh, 50px) var(--index-gutter) 0;
+  background: linear-gradient(90deg, #020809 15%, rgba(2, 8, 9, 0.95) calc(var(--list-width) + var(--index-gutter)), transparent calc(var(--list-width) + 19vw));
+  animation: atlasViewIn var(--motion-ui) var(--motion-ease-soft) both;
 }
 
 .journey-timeline > header {
-  padding-bottom: 24px;
-  border-bottom: 1px solid var(--atlas-line);
+  display: flex;
+  align-items: baseline;
+  gap: 20px;
+  padding-bottom: clamp(12px, 3svh, 30px);
+  color: var(--atlas-muted);
+  font-size: 13px;
+  letter-spacing: 0.08em;
 }
 
 .journey-timeline > header h2 {
   margin: 0;
-  font-family: var(--archive-serif);
-  font-size: clamp(30px, 4vw, 54px);
-  font-weight: 400;
-  letter-spacing: -0.035em;
+  font: 400 clamp(28px, 3vw, 44px)/1.25 var(--archive-serif);
+  color: var(--atlas-text);
 }
 
 .journey-timeline__rail {
   min-height: 0;
-  display: grid;
-  grid-auto-columns: minmax(280px, 28vw);
-  grid-auto-flow: column;
-  gap: 14px;
-  overflow-x: auto;
-  padding: 24px 2px 14px;
-  overscroll-behavior-inline: contain;
-  scrollbar-color: #48625d transparent;
-  scroll-snap-type: x proximity;
-  scroll-padding-inline: 2px;
+  padding: 0 10px 36px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #39524d transparent;
+  scrollbar-width: thin;
 }
 
 .journey-timeline__year {
-  min-width: 0;
+  width: var(--list-width);
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 14px;
-  scroll-snap-align: start;
+  grid-template-columns: var(--year-width) minmax(0, 1fr);
 }
 
 .journey-timeline__year h3 {
-  position: relative;
   margin: 0;
-  padding: 0 0 12px 16px;
-  border-bottom: 1px solid var(--atlas-line);
-  color: #718781;
-  font: 400 22px/1 var(--archive-serif);
+  align-self: start;
+  position: sticky;
+  top: 0;
+  color: var(--atlas-muted);
+  font: 400 clamp(24px, 2.2vw, 38px)/1 var(--archive-serif);
+  font-variant-numeric: lining-nums;
+  padding-top: 21px;
 }
 
-.journey-timeline__year h3::before {
-  content: "";
-  position: absolute;
-  bottom: -4px;
-  left: 0;
-  width: 7px;
-  height: 7px;
-  border: 1px solid var(--atlas-cyan);
-  border-radius: 50%;
-  background: var(--atlas-bg);
+.journey-timeline__year:has(.is-active) h3 {
+  color: var(--atlas-text);
 }
 
 .journey-timeline__year ol {
-  min-height: 0;
-  display: grid;
-  align-content: start;
-  gap: 10px;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
   list-style: none;
 }
 
 .journey-timeline__card {
-  --journey-color: var(--atlas-warm);
+  --ink: color-mix(in srgb, var(--journey-color) 66%, white);
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  border: 1px solid var(--atlas-line);
-  background: var(--atlas-panel-soft);
-  /* #13: lift on the card itself, paced by Tier 0/1 tokens (motion language). */
-  transition: border-color var(--motion-ui, 260ms) var(--motion-ease-out-soft, ease), transform var(--motion-instant, 120ms) var(--motion-ease-out-soft, ease), box-shadow var(--motion-ui, 260ms) var(--motion-ease-out-soft, ease);
+  align-items: center;
+  isolation: isolate;
 }
 
-.journey-timeline__card.is-active {
-  border-color: var(--journey-color);
-  transform: translateY(-2px);
+.journey-timeline__card::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 calc(var(--stop-width) / 2);
+  width: 1px;
+  background: rgba(176, 213, 206, 0.23);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .journey-timeline__card:hover {
-    border-color: var(--journey-color);
-    transform: translateY(-2px);
-  }
-}
-
-/* Focus ring follows the card's real border radius via a pseudo-element, so
-   keyboard focus never exposes the transparent hit area's browser outline
-   beyond the card (#13). */
 .journey-timeline__card::after {
   content: "";
   position: absolute;
-  inset: -2px;
-  border-radius: inherit;
-  border: 1px solid transparent;
-  pointer-events: none;
+  inset: 0 0 auto calc(var(--stop-width) + 14px);
+  height: 1px;
+  background: var(--atlas-line);
 }
 
-.journey-timeline__card:has(.journey-timeline__hit-area:focus-visible)::after {
-  border-color: var(--atlas-acid);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--atlas-acid) 18%, transparent);
+.journey-timeline__stop {
+  position: absolute;
+  left: calc(var(--stop-width) / 2);
+  top: 36px;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 10px;
+  height: 10px;
+  color: var(--journey-color);
+  background: currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px #030909;
+}
+
+.is-active .journey-timeline__stop {
+  width: 48px;
+  height: 48px;
+  background: #081211;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, currentColor 70%, transparent),
+    0 0 20px color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.journey-timeline__stop svg {
+  width: 42px;
+  height: 42px;
+  transform: rotate(32deg);
+}
+
+.journey-timeline__card:has(.journey-timeline__hit-area:focus-visible) {
+  outline: 1px solid var(--atlas-acid);
+  outline-offset: -2px;
 }
 
 /* The card content opens the Story, but the hit area stops before the
@@ -1650,44 +1669,74 @@ button.living-atlas-globe__pick {
    pointer region. */
 .journey-timeline__content {
   position: relative;
-  z-index: var(--z-content-0);
   min-width: 0;
-  min-height: 116px;
   display: grid;
-  align-content: center;
-  gap: 7px;
-  padding: 16px;
+  grid-template-columns: minmax(0, 1fr) clamp(74px, 7vw, 118px);
+  align-items: center;
+  gap: 6px 18px;
+  padding: 27px 16px 23px calc(var(--stop-width) + 14px);
   pointer-events: none;
 }
 
 .journey-timeline__content time {
-  color: var(--journey-color);
-  font: 500 8px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
-  letter-spacing: 0.14em;
+  color: var(--ink);
+  font: 500 13px/18px ui-monospace, "SFMono-Regular", Consolas, monospace;
+  letter-spacing: 0.06em;
 }
 
 .journey-timeline__content strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
+  font: 400 clamp(21px, 1.8vw, 32px)/1.32 var(--archive-serif);
   color: var(--atlas-text);
-  font-family: var(--archive-serif);
-  font-size: 22px;
-  font-weight: 400;
-  line-height: 1.15;
-  text-overflow: ellipsis;
+  transition: color var(--motion-instant) ease-out;
+}
+
+.journey-timeline__caption {
+  display: flex;
+  align-items: baseline;
+  color: #9eb3ae;
+  font-size: 13px;
   white-space: nowrap;
 }
 
-.journey-timeline__content span {
+.journey-timeline__caption span {
   overflow: hidden;
-  color: var(--atlas-muted);
-  font-size: 9px;
-  letter-spacing: 0.08em;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-/* A quiet pill inside the sharp card. Two classes outrank the shell's
-   `.living-atlas button` type and ink defaults. */
+.journey-timeline__caption small {
+  flex: none;
+  margin-left: 12px;
+  padding-left: 12px;
+  border-left: 1px solid var(--atlas-line-strong);
+  font-size: 12px;
+}
+
+.journey-timeline__trace {
+  grid-column: 2;
+  grid-row: 1 / 4;
+  width: 100%;
+  color: var(--journey-color);
+}
+
+.journey-timeline__card.is-active strong {
+  font-size: clamp(25px, 2.15vw, 38px);
+}
+
+.journey-timeline__card:is(.is-active, :focus-within) :is(strong, .journey-timeline__story) {
+  color: var(--ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .journey-timeline__card:hover strong {
+    color: var(--ink);
+  }
+}
+
 .journey-timeline__card > .journey-timeline__story {
   position: relative;
   z-index: var(--z-content-2);
@@ -1701,7 +1750,7 @@ button.living-atlas-globe__pick {
   border: 1px solid transparent;
   border-radius: var(--control-radius);
   background: transparent;
-  color: var(--control-muted);
+  color: #bdccc6;
   cursor: pointer;
   font-size: var(--control-font-size);
   letter-spacing: var(--control-tracking);
@@ -1724,7 +1773,8 @@ button.living-atlas-globe__pick {
 
 @media (hover: hover) and (pointer: fine) {
   .journey-timeline__card > .journey-timeline__story:hover {
-    color: var(--control-ink);
+    color: var(--ink);
+    background-color: color-mix(in srgb, var(--ink) 9%, transparent);
   }
 }
 
@@ -1748,34 +1798,21 @@ button.living-atlas-globe__pick {
 }
 
 .journey-timeline__future {
-  min-height: 210px;
-  align-self: start;
-  display: grid;
-  place-items: center;
-  align-content: center;
-  gap: 12px;
-  padding: 28px;
-  border: 1px dashed var(--atlas-line-strong);
+  margin-left: calc(var(--year-width) + 8px);
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  min-height: 80px;
+  padding: 0;
+  border: 0;
   background: transparent;
   color: var(--atlas-muted);
   cursor: pointer;
-  text-align: center;
-}
-
-.journey-timeline__future svg {
-  color: var(--atlas-acid);
 }
 
 .journey-timeline__future strong {
-  font-family: var(--archive-serif);
-  font-size: 22px;
-  font-weight: 400;
-}
-
-.journey-timeline__future small {
-  color: var(--atlas-faint);
-  font-size: 9px;
-  letter-spacing: 0.1em;
+  color: var(--atlas-text);
+  font: 400 21px var(--archive-serif);
 }
 
 /* Story */
@@ -7011,21 +7048,18 @@ button.living-atlas__globe-focus-exit {
   }
 
   .journey-timeline {
+    --year-width: 62px;
+    --stop-width: 46px;
+    --index-gutter: 14px;
     inset: 58px 0 0;
-    padding: 24px 14px 14px;
   }
 
-  .journey-timeline > header {
-    padding-bottom: 18px;
+  .journey-timeline__content {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .journey-timeline > header h2 {
-    font-size: 34px;
-  }
-
-  .journey-timeline__rail {
-    grid-auto-columns: 80vw;
-    padding-top: 18px;
+  .journey-timeline__trace {
+    display: none;
   }
 
   .journey-story-backdrop,
@@ -8384,9 +8418,7 @@ button.living-atlas__globe-focus-exit {
 }
 
 .mobile-v2__timeline .globe-time-scrubber__date {
-  min-width: 68px;
-  color: #a8c7be;
-  font: 500 10px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  min-width: 51px;
   text-align: right;
 }
 
@@ -9532,8 +9564,8 @@ body:has(.journey-share) .account-dock {
    contains no coordinates/address semantics, and yields entirely to narrative
    owners in LivingAtlasApp. */
 .living-atlas.is-globe-focus[data-mobile-v2="off"]:has(.globe-time-scrubber) {
-  /* The 64px scrubber and a 12px gap share the bottom inset with Home. */
-  --home-scrubber-clearance: 76px;
+  /* The 71px scrubber and a 12px gap share the bottom inset with Home. */
+  --home-scrubber-clearance: 83px;
 }
 
 .living-atlas__home-base-context {
@@ -10002,11 +10034,10 @@ body:has(.journey-share) .account-dock {
   opacity: var(--control-disabled-opacity);
 }
 
-/* While the card sits at the foot of the desktop timeline, every year list
-   gains the card's footprint as room at its end, so its last Journeys can
-   scroll clear of the card instead of staying under it. */
-.living-atlas:has(> .living-atlas__home-base-suggestion[data-home-base-surface="timeline"]) .journey-timeline__year ol {
+/* One continuous scroll surface reserves the suggestion footprint once. */
+.living-atlas:has(> .living-atlas__home-base-suggestion[data-home-base-surface="timeline"]) .journey-timeline__rail {
   padding-bottom: calc(var(--home-base-suggestion-offset) + var(--home-base-suggestion-max-height));
+  scroll-padding-bottom: min(50%, calc(var(--home-base-suggestion-offset) + var(--home-base-suggestion-max-height)));
 }
 
 /* Compact mobile has no desktop timeline view, so #232 lives in the native

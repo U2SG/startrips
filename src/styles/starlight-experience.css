@@ -106,7 +106,6 @@
 .journey-story__upload-message.has-cue .startrips-journey-cue { flex: 0 0 auto; }
 .journey-composer__footer > button { min-width: 132px; }
 .journey-composer__footer .startrips-journey-cue { margin: -8px 0; }
-.journey-timeline__future > .startrips-journey-cue { margin-bottom: 12px; }
 .shared-atlas-gate__panel > .startrips-wordmark { margin-bottom: 24px; }
 .shared-atlas-gate__panel > .startrips-journey-cue { display: block; margin: 0 auto 16px; }
 .shared-atlas-gate__panel { border-left-color: var(--startrips-line); }

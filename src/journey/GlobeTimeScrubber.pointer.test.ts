@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { startSliderScrub } from "./GlobeTimeScrubber";
 import { timelineScale } from "./globeTimeline";
 
-function drag(capture = true, pointerAt?: (position: number, width: number) => number) {
+function drag(
+  capture = true,
+  pointerAt?: (position: number, width: number) => number,
+  grab?: { offset: number; cursor: number },
+) {
   const viewport = new EventTarget();
   vi.stubGlobal("window", viewport);
   const track = Object.assign(new EventTarget(), {
@@ -14,7 +18,7 @@ function drag(capture = true, pointerAt?: (position: number, width: number) => n
   const preview = vi.fn();
   const commit = vi.fn();
   const release = startSliderScrub(track as unknown as HTMLDivElement,
-    { pointerId: 1, clientX: 60 }, preview, commit, pointerAt);
+    { pointerId: 1, clientX: 60 }, preview, commit, pointerAt, grab);
   const send = (type: string, x = 0, id = 1) => {
     const target = type === "lostpointercapture" ? track : viewport;
     target.dispatchEvent(Object.assign(new Event(type), { clientX: x, pointerId: id }));
@@ -37,6 +41,24 @@ describe("globe rewind pointer ownership", () => {
     expect(scale.pointerAt(0.5, 200)).toBe(scale.cursorAt(0.5));
     const edge = scale.positions[1] + 3 / 200;
     expect(scale.pointerAt(edge + 1e-8, 200)).toBeCloseTo(0.01, 6);
+  });
+
+  it("holds a grabbed dial steady and preserves the offset through release", () => {
+    const { send, preview, commit } = drag(true, undefined, { offset: 15, cursor: 0.125 });
+    expect(preview).toHaveBeenLastCalledWith(0.125);
+    send("pointermove", 135);
+    expect(preview).toHaveBeenLastCalledWith(0.5);
+    send("pointerup", 185);
+    expect(commit).toHaveBeenCalledExactlyOnceWith(0.75);
+  });
+
+  it("does not snap a stationary grab to a nearby event", () => {
+    const scale = timelineScale([0, 0.01, 1]);
+    const cursor = scale.cursorAt(scale.positions[1] + 0.001);
+    const offset = 40 - (scale.positions[1] + 0.001) * 200;
+    const { send, commit } = drag(true, scale.pointerAt, { offset, cursor });
+    send("pointerup", 60);
+    expect(commit).toHaveBeenCalledExactlyOnceWith(cursor);
   });
 
   it("ignores other pointers and commits the actual release position", () => {
