@@ -129,6 +129,13 @@ async function installOwnerApi(page, state) {
       }),
     });
   });
+  await page.route("**/api/intents/feedback", async route => {
+    const body = route.request().postDataJSON();
+    requests.push({ kind: "feedback", body });
+    const status = state.feedbackFailNext ? 503 : 200;
+    state.feedbackFailNext = false;
+    await route.fulfill({ status, json: status === 200 ? { sessionId: body.sessionId } : { error: "COMMAND_FEEDBACK_UNAVAILABLE" } });
+  });
   // `POST /api/intents/route`: the stubbed router answers the share the pass
   // set up, as `share-photos-filter` when it asks to leave people out.
   await page.route("**/api/intents/route", async (route) => {
@@ -750,6 +757,18 @@ async function verifyShareIntentProposal(browser, viewport) {
       .filter((rect) => rect.width > 0 && (rect.height < 44 || rect.width < 44)).length);
     check(`${name}/card-targets-at-least-44px`, targets === 0, { targets });
 
+    check(`${name}/feedback-opt-in`, !state.requests.some(entry => entry.kind === "feedback"));
+    await page.locator(".command-bar__input").fill("尚未提交的另一条问题");
+    state.feedbackFailNext = true;
+    await page.getByRole("button", { name: "反馈这次问题" }).click();
+    await page.getByRole("button", { name: "重试反馈" }).click();
+    await page.getByText(/反馈已提交/).waitFor();
+    const reports = state.requests.filter(entry => entry.kind === "feedback");
+    check(`${name}/feedback-retry-same-turn`, reports.length === 2
+      && reports[0].body.text === sentence && reports[0].body.intent === "share"
+      && reports[0].body.outcome === "proposal" && reports[0].body.summary.includes("30 天")
+      && JSON.stringify(reports[0].body) === JSON.stringify(reports[1].body)
+      && !state.requests.some(entry => entry.kind === "create"));
     // 修改: the share dialog opens with the proposal, and still creates nothing.
     await page.locator('[data-command-card="share"] button', { hasText: "修改" }).click();
     await page.locator(".journey-share__dialog").waitFor({ timeout: 10_000 });
@@ -903,6 +922,11 @@ async function verifyShareMediaFilter(browser, viewport) {
         && state.requests.filter((entry) => entry.kind === "create").length === createsBefore,
       failure);
 
+    await page.getByRole("button", { name: "反馈这次问题" }).click();
+    await page.getByText(/反馈已提交/).waitFor();
+    const report = state.requests.find(entry => entry.kind === "feedback")?.body;
+    check(`${name}/report-routed-failure`, report?.outcome === "failed" && report.errorCode === "INTENT_FAILED"
+      && report.text === sentence && !JSON.stringify(report).includes("The intent router answered"));
     // 修改 hands the judged filter to the dialog; a hand edit there ends it.
     state.mediaFilterResult = finalResult;
     await submitCommand(page, sentence);

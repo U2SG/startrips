@@ -24,6 +24,7 @@ import { accountIdentityRoutes } from "./routes/account-identities";
 import { accountPasswordRoutes } from "./routes/account-password";
 import { accountPreferenceRoutes } from "./routes/account-preferences";
 import { atlasRoutes } from "./routes/atlases";
+import { commandFeedbackRoutes } from "./routes/command-feedback";
 import {
   coverRevealRoutes,
   coverRevealWorkerRoutes,
@@ -122,6 +123,7 @@ app.route("/api/itinerary-import", itineraryImportRoutes);
 // One-sentence share: a model proposes a share selection from what a member
 // wrote. It writes nothing; the link is still created through /api/shares.
 app.route("/api/intents", intentRoutes);
+app.route("/api/intents", commandFeedbackRoutes);
 app.route("/api/intents", journalImportIntentRoutes);
 app.route("/api/journeys", dailyJournalRoutes);
 app.route("/api/journeys", journeyRoutes);

@@ -1291,3 +1291,12 @@ export const journalImportJobs = pgTable("journal_import_jobs", {
   createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", {withTimezone:true}).notNull().defaultNow(),
 }, t=>[index("journal_import_jobs_status_idx").on(t.status,t.createdAt)]);
+
+/** Explicit member reports only. No feedback is projected into shared Atlas data. */
+export const commandFeedback = pgTable("command_feedback", {
+  sessionId: uuid("session_id").primaryKey(),
+  userId: text("user_id").notNull().references(() => authUser.id, { onDelete: "cascade" }),
+  atlasId: uuid("atlas_id").notNull().references(() => atlases.id, { onDelete: "cascade" }),
+  payload: jsonb("payload").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [index("command_feedback_created_at_idx").on(table.createdAt)]);
