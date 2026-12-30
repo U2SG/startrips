@@ -31,6 +31,22 @@ const journey: Journey = {
 };
 
 describe("JourneyTimeline card interaction (#13)", () => {
+  it("keeps the selected journey current when browsing newest first across years", () => {
+    const markup = renderToStaticMarkup(createElement(JourneyTimeline, {
+      journeys: [
+        { ...journey, id: "older", title: "Older", startedOn: "2025-12-30" },
+        journey,
+        { ...journey, id: "latest", title: "Latest", startedOn: "2026-11-03" },
+      ],
+      activeJourneyId: journey.id,
+      onOpenStory: () => undefined,
+    }));
+
+    const entries = [...markup.matchAll(/aria-label="打开旅程：([^"]+)"([^>]*)>/g)];
+    expect(entries.map(([, title, props]) => [title, props.includes('aria-current="true"')]))
+      .toEqual([["Latest", false], [journey.title, true], ["Older", false]]);
+  });
+
   it("renders a full-card hit area that labels the story action", () => {
     const markup = renderToStaticMarkup(createElement(JourneyTimeline, {
       journeys: [journey],

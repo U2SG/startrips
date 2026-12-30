@@ -1,4 +1,4 @@
-/* #21 Globe Rewind — a minimal time axis in globe focus mode. */
+/* #21 Globe Rewind — globe focus and mobile dock. */
 
 .globe-time-scrubber {
   position: absolute;
@@ -8,19 +8,18 @@
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 14px;
+  --dial-ink: color-mix(in srgb, var(--journey-color, #efc788) 82%, #fff8e6);
+  gap: 30px;
   min-height: 44px;
-  padding: 8px 16px;
-  border: 1px solid rgba(118, 198, 188, 0.18);
-  border-radius: 999px;
-  background: rgba(2, 10, 11, 0.6);
-  backdrop-filter: blur(12px);
+  padding: 6px 16px 10px;
+  background: radial-gradient(ellipse 73% 63% at center, rgba(1, 9, 10, 0.94) 50%, transparent);
+  text-shadow: 0 1px 3px #010909;
 }
 
 .globe-time-scrubber__play {
   --press-border: rgba(118, 198, 188, 0.3);
   --press-fill: transparent;
-  color: var(--atlas-cyan);
+  color: var(--dial-ink);
 }
 
 .globe-time-scrubber__play::before {
@@ -36,12 +35,12 @@
 .globe-time-scrubber__track-wrap {
   min-width: clamp(310px, 40vw, 560px);
   display: grid;
-  gap: 5px;
+  gap: 0;
 }
 
 .globe-time-scrubber__track {
   position: relative;
-  height: 32px;
+  height: 44px;
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -61,7 +60,7 @@
 .globe-time-scrubber__track::after {
   content: "";
   position: absolute;
-  inset: 0 -12px;
+  inset: 0 -20px;
 }
 
 /* The two ink levels meet at the needle. Stroke height signals density. */
@@ -69,12 +68,11 @@
   position: absolute;
   left: 0;
   width: 100%;
-  height: 16px;
+  height: 24px;
   overflow: visible;
-  color: var(--atlas-cyan);
-  stroke-width: 1.5;
+  color: var(--dial-ink);
+  stroke-width: 2;
   stroke-linecap: round;
-  opacity: 0.88;
   pointer-events: none;
 }
 
@@ -83,59 +81,64 @@
   position: absolute;
   left: 0;
   right: 0;
-  height: 2px;
-  border-radius: 999px;
-  background: rgba(118, 198, 188, 0.16);
+  height: 5px;
+  background:
+    linear-gradient(#648079, #648079) center / 100% 1px no-repeat,
+    repeating-linear-gradient(90deg, #78948d 0 1px, transparent 1px 10px);
+  opacity: 0.6;
 }
 
 .globe-time-scrubber__fill {
   position: absolute;
   left: 0;
   width: 100%;
-  height: 2px;
+  height: 1px;
   transform-origin: left;
-  border-radius: 999px;
-  background: linear-gradient(90deg, rgba(118, 227, 211, 0.44), var(--atlas-cyan));
+  background: color-mix(in srgb, var(--dial-ink) 74%, transparent);
   pointer-events: none;
 }
 
 .globe-time-scrubber__cursor {
   position: absolute;
   top: 50%;
-  width: 24px;
-  height: 24px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
-  background: #031412;
-  color: var(--atlas-cyan);
+  background: #081715;
+  color: var(--dial-ink);
   transform: translate(-50%, -50%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 64%, transparent), 0 1px 5px #010707;
   pointer-events: none;
 }
 
-.globe-time-scrubber__cursor svg {
-  width: 100%;
+.globe-time-scrubber__cursor span {
+  display: grid;
+  place-items: center;
   height: 100%;
-  transition: transform var(--motion-instant) var(--motion-ease-out);
+}
+
+.globe-time-scrubber__cursor svg {
+  width: 34px;
+  height: 34px;
 }
 
 .globe-time-scrubber__track:focus-visible .globe-time-scrubber__cursor,
 .globe-time-scrubber[data-seeking] .globe-time-scrubber__cursor {
-  color: #e0fff6;
-  box-shadow: 0 0 0 2px rgba(118, 227, 211, 0.28);
+  outline: 2px solid var(--dial-ink);
+  outline-offset: 1px;
 }
 
 .globe-time-scrubber[data-seeking] .globe-time-scrubber__date {
-  color: var(--atlas-text);
+  color: var(--dial-ink);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .globe-time-scrubber[data-seeking] .globe-time-scrubber__cursor svg {
-    transform: scale(1.15);
+  .globe-time-scrubber__cursor svg {
+    transition: transform var(--motion-instant) var(--motion-ease-out);
   }
-}
 
-@media (hover: hover) and (pointer: fine) {
-  .globe-time-scrubber__track:hover .globe-time-scrubber__cursor {
-    color: #e0fff6;
+  .globe-time-scrubber[data-seeking] .globe-time-scrubber__cursor svg {
+    transform: scale(1.12);
   }
 }
 
@@ -143,7 +146,7 @@
   position: relative;
   height: 1em;
   color: #90aaa4;
-  font: 500 9px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font: 500 11px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
   letter-spacing: 0.08em;
   white-space: nowrap;
   pointer-events: none;
@@ -158,11 +161,20 @@
 .globe-time-scrubber__ticks span:last-child { transform: translateX(-100%); }
 
 .globe-time-scrubber__date {
-  min-width: 78px;
-  color: #b1d8ce;
-  font: 500 11px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
-  letter-spacing: 0.06em;
+  min-width: 54px;
+  text-align: center;
+  color: #f5eee0;
+  font: 500 16px/1.1 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.globe-time-scrubber__date time span {
+  display: block;
+  margin-bottom: 3px;
+  color: #b4c7c1;
+  font-size: 11px;
+  letter-spacing: 0.16em;
 }
 
 /* #194: the scrubber is an Atlas control and compacts for the same product
@@ -182,5 +194,5 @@
 :where(.globe-time-scrubber[data-mobile-v2="on"]) .globe-time-scrubber__track-wrap {
   min-width: 0;
   flex: 1;
-  margin-inline: 6px 10px;
+  margin-inline: 16px 18px;
 }

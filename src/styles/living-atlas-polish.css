@@ -283,6 +283,9 @@
 
   .living-atlas__active:not(.has-playback-menu) .living-atlas__active-content > p:first-child {
     position: relative;
+    /* The date overlaps the opaque foot of the cover. Keep the Story hit area live. */
+    z-index: var(--z-content-1);
+    pointer-events: none;
     font-size: clamp(10px, .84vw, 12px);
     letter-spacing: .08em;
     color: color-mix(in srgb, var(--journey-color) 70%, white);

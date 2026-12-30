@@ -1769,7 +1769,7 @@ describe("ST-060 the Home Base suggestion card is quiet and non-modal", () => {
     expect(card).toContain("max-height: var(--home-base-suggestion-max-height);");
     expect(card).toContain("overflow-y: auto;");
     const reserveStart = css.indexOf(
-      '.living-atlas:has(> .living-atlas__home-base-suggestion[data-home-base-surface="timeline"]) .journey-timeline__year ol {',
+      '.living-atlas:has(> .living-atlas__home-base-suggestion[data-home-base-surface="timeline"]) .journey-timeline__rail {',
     );
     expect(reserveStart).toBeGreaterThan(0);
     // The scrolling list owns the reserve: its end room is the card's whole footprint.

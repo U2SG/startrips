@@ -5066,7 +5066,7 @@ export function LivingAtlasApp({
       ) : null}
 
       {/* #21: the rewind time axis, only in globe focus mode. */}
-      {globeFocusMode ? <GlobeTimeScrubber {...timeCursor} /> : null}
+      {globeFocusMode ? <GlobeTimeScrubber {...timeCursor} accent={activeJourney?.lightColor} /> : null}
 
       {/* Keep the import workspace mounted while closed so reading and whole-plan
           review can finish as the member continues using the Atlas. */}

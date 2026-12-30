@@ -12,12 +12,9 @@ const PAGE_STEP = 0.1;
 const TICK_POSITIONS = [0, 1 / 3, 2 / 3, 1] as const;
 const SLIDER_HINT = "刻度间距随记录密度变化，按住 Shift 加方向键跳到相邻的回放节点";
 
-/**
- * #21 Globe Rewind — a minimal time axis shown in globe focus mode. One thin
- * track with date ticks and a cursor; hover/touch reveals the date. The user
- * can scrub (pointer/keyboard) or press play to replay the whole planet from
- * the first dated journey to the latest dated moment.
- */
+/** Globe Rewind shares one density-adjusted scale between the mobile dock
+ * and globe focus. The pointer and tick captions are visual coordinates;
+ * keyboard and assistive technology continue to use real elapsed time. */
 export function GlobeTimeScrubber({
   cursor,
   playing,
@@ -28,13 +25,15 @@ export function GlobeTimeScrubber({
   pause,
   seek,
   setScrub,
-}: GlobeTimeCursor) {
+  accent,
+}: GlobeTimeCursor & { accent?: string }) {
   // #194: an Atlas control compacts for the product mode, not for a width.
   const compactMobileLayout = useCompactMobileLayout();
   const markInk = useId();
   const scale = useMemo(() => timelineScale(stops), [stops]);
   const marks = useMemo(() => timelineMarks(scale.positions), [scale]);
   const position = scale.positionAt(cursor);
+  const needle = useRef<HTMLSpanElement>(null);
   const releaseScrub = useRef<(() => void) | null>(null);
 
   useEffect(() => () => {
@@ -46,11 +45,15 @@ export function GlobeTimeScrubber({
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (releaseScrub.current || event.button !== 0 || !event.isPrimary) return;
+    const dial = needle.current?.getBoundingClientRect();
+    const grab = dial && event.clientX >= dial.left && event.clientX <= dial.right
+      ? { offset: event.clientX - (dial.left + dial.width / 2), cursor }
+      : undefined;
     pause();
     releaseScrub.current = startSliderScrub(event.currentTarget, event, setScrub, (value) => {
       releaseScrub.current = null;
       seek(value);
-    }, scale.pointerAt);
+    }, scale.pointerAt, grab);
   };
 
   const takeOver = () => {
@@ -67,16 +70,24 @@ export function GlobeTimeScrubber({
   };
 
   const dateLabel = formatCursorDate(cursor, timeDomain);
-  const tickLabels = useMemo(
-    () => timelineTickLabels(timeDomain, scale.cursorAt),
-    [timeDomain, scale],
-  );
+  const tickLabels = useMemo(() => {
+    if (!timeDomain) return [];
+    const dates = timelineTickLabels(timeDomain, scale.cursorAt);
+    const sameYear = dates[0].slice(0, 4) === dates.at(-1)?.slice(0, 4);
+    const short = dates.map(date => sameYear ? date.slice(5).replace("-", ".") : date.slice(0, 4));
+    return short.map((label, index) => {
+      if (index === 0) return label;
+      if (index === short.length - 1) return label === short[0] ? "" : label;
+      return short.indexOf(label) === index && label !== short.at(-1) ? label : "";
+    });
+  }, [timeDomain, scale]);
 
   return (
     <div
       className="globe-time-scrubber"
       data-mobile-v2={compactMobileLayoutMarker(compactMobileLayout)}
       data-seeking={scrub !== null || undefined}
+      style={accent ? { "--journey-color": accent } as React.CSSProperties : undefined}
       role="group"
       aria-label="时间回溯"
     >
@@ -92,8 +103,8 @@ export function GlobeTimeScrubber({
         aria-pressed={playing}
       >
         {playing
-          ? <IconPlayerPause size={15} stroke={1.4} aria-hidden="true" />
-          : <IconPlayerPlay size={15} stroke={1.4} aria-hidden="true" />}
+          ? <IconPlayerPause size={16} fill="currentColor" stroke={1.35} aria-hidden="true" />
+          : <IconPlayerPlay size={16} fill="currentColor" stroke={1.35} aria-hidden="true" />}
       </button>
       <div className="globe-time-scrubber__track-wrap">
         <div
@@ -124,8 +135,10 @@ export function GlobeTimeScrubber({
             </svg>
           )}
           <span className="globe-time-scrubber__fill" style={{ transform: `scaleX(${position})` }} />
-          <span className="globe-time-scrubber__cursor" style={{ left: `${position * 100}%` }}>
-            <AtlasNeedle />
+          <span ref={needle} className="globe-time-scrubber__cursor" style={{ left: `${position * 100}%` }}>
+            <span style={{ transform: `rotate(${(position - 0.5) * 72}deg)` }}>
+              <AtlasNeedle />
+            </span>
           </span>
         </div>
         <div className="globe-time-scrubber__ticks" aria-hidden="true">
@@ -134,7 +147,12 @@ export function GlobeTimeScrubber({
           ))}
         </div>
       </div>
-      <span className="globe-time-scrubber__date" aria-hidden="true">{dateLabel}</span>
+      <span className="globe-time-scrubber__date" aria-hidden="true">
+        {timeDomain ? <time dateTime={dateLabel}>
+          <span>{dateLabel.slice(0, 4)}</span>
+          {dateLabel.slice(5).replace("-", ".")}
+        </time> : dateLabel}
+      </span>
     </div>
   );
 }
@@ -148,13 +166,17 @@ export function startSliderScrub(
   preview: (value: number) => void,
   commit: (value: number) => void,
   cursorAt: (position: number, width: number) => number = clampCursor,
+  grab?: { offset: number; cursor: number },
 ) {
   const controller = new AbortController();
   const { signal } = controller;
   const position = (x: number) => {
+    // Preserve the exact time on a stationary grab, even within snapping
+    // distance of a stop. A track click still seeks to its absolute position.
+    if (grab && x === clientX) return grab.cursor;
     const rect = track.getBoundingClientRect();
     const width = Math.max(1, rect.width);
-    return cursorAt(clampCursor((x - rect.left) / width), width);
+    return cursorAt(clampCursor((x - rect.left - (grab?.offset ?? 0)) / width), width);
   };
   const release = () => {
     controller.abort();

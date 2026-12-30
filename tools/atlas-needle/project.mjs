@@ -21,7 +21,8 @@ try {
     const [x, y] = [0, 1].map(i => face.reduce((n, v) => n + v[i], 0));
     const alpha = y > 0 ? (x < 0 ? 1 : 0.7) : y < 0 ? (x < 0 ? 0.52 : 0.32) : 1;
     const d = "M" + face.map(([x,y]) => x + " " + -y).join("L") + "Z";
-    return '      <path d="' + d + '" opacity="' + alpha + '" />';
+    const highlight = y > 0 && x < 0 ? ' fill="var(--needle-highlight, currentColor)"' : "";
+    return '      <path d="' + d + '"' + highlight + ' opacity="' + alpha + '" />';
   });
   console.log(`// Projected offline by tools/atlas-needle/project.mjs. Decorative only.
 export function AtlasNeedle({ className }: { className?: string }) {
